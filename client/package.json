@@ -27,7 +27,7 @@
     "@angular/cli": "^21.2.31",
     "@angular/compiler-cli": "^21.2.0",
     "jsdom": "^27.4.0",
-    "prettier": "^3.8.1",
+    "prettier": "^3.10.2",
     "typescript": "~5.9.2",
     "vitest": "^4.0.8"
   }
