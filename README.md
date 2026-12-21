@@ -1,6 +1,6 @@
 # Work Management Starter
 
-A .NET 10 and Angular 21 starter repository built around a small work management domain:
+A .NET 10 and Angular 22 starter repository built around a small work management domain:
 projects, work items, comments and notifications. It is meant to be cloned and extended, and to
 show the engineering decisions behind it rather than a long feature list.
 
@@ -17,8 +17,9 @@ Azure Service Bus queue run locally in Docker.
 | Security | JWT access tokens, rotating refresh tokens in HttpOnly cookies, ASP.NET Core Identity password hasher, role and resource authorization |
 | Caching | In-memory or Redis behind one small interface, with fail-open behaviour |
 | Messaging | Transactional outbox, idempotent consumer, in-process dispatcher or Azure Service Bus |
-| Frontend | Angular 21 (standalone, zoneless), Signals, RxJS, typed reactive forms, Angular Material, SCSS |
+| Frontend | Angular 22 (standalone, zoneless), Signals, RxJS, typed reactive forms, Angular Material, SCSS |
 | Testing | xUnit v3, Testcontainers (SQL Server), WebApplicationFactory, Vitest |
+| Observability | Structured logs, health checks, optional OpenTelemetry traces and metrics over OTLP |
 | Delivery | Docker, Docker Compose, GitHub Actions, Dependabot |
 
 ## Features
@@ -169,6 +170,7 @@ invalid value stops the application immediately rather than failing on first use
 | `Database:ApplyMigrationsOnStartup` | Apply migrations when the API starts | `false` (`true` in Development) |
 | `Database:SeedDevelopmentData` | Seed demo data (Development environment only) | `false` (`true` in Development) |
 | `RateLimiting:*` | Login and general request limits per minute | 10 and 300 |
+| `OpenTelemetry:Enabled` | Export traces and metrics over OTLP; endpoint from `OTEL_EXPORTER_OTLP_ENDPOINT` | `false` |
 | `Cors:AllowedOrigins` | Only needed if the SPA is served from another origin | empty |
 | `ReverseProxy:TrustForwardedHeaders` | Trust `X-Forwarded-*` from a proxy in front of the API | `false` |
 
@@ -243,6 +245,7 @@ onto Azure services.
 - [Authentication and authorization](docs/authentication.md)
 - [Caching](docs/caching.md)
 - [Messaging](docs/messaging.md)
+- [Observability](docs/observability.md)
 - [Architecture decision records](docs/decisions/)
 
 ## Known limitations
@@ -254,14 +257,13 @@ onto Azure services.
 - Processed outbox rows and inbox records are never purged; a retention job is needed for long-running systems.
 - Notifications are polled when the menu opens; there is no push channel.
 - The access token signing key is symmetric. Separate token issuers and validators should use an asymmetric key.
-- Dev-only npm tooling has moderate advisories (glob and minimatch in the Angular CLI) with no fix inside Angular 21. Production dependencies have none.
+- A message is traced separately from the request that caused it; the two are related by id, not joined into one trace.
 
 ## Possible improvements
 
 - Keyset pagination and SQL Server full-text search for work item lists.
 - Push notifications over SignalR, backed by the existing outbox events.
 - Managed identity for SQL Server and Service Bus in Azure instead of connection strings.
-- OpenTelemetry tracing and metrics exported to Azure Monitor.
 - Playwright end-to-end tests in CI against the Compose stack.
 - An activity history per work item built from domain events.
 

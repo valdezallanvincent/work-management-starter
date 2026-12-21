@@ -20,7 +20,8 @@ builder.Services
     .AddApplication()
     .AddInfrastructure(builder.Configuration)
     .AddJwtAuthentication()
-    .AddApiRateLimiting(builder.Configuration);
+    .AddApiRateLimiting(builder.Configuration)
+    .AddTelemetry(builder.Configuration);
 
 builder.Services
     .AddControllers()

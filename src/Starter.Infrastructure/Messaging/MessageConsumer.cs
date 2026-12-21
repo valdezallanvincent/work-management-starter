@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -20,6 +21,26 @@ public sealed class MessageConsumer(
     ILogger<MessageConsumer> logger)
 {
     public async Task<bool> ConsumeAsync(IncomingMessage message, CancellationToken cancellationToken)
+    {
+        // The message starts its own trace. The conversation id is the trace id of the request that
+        // caused it, so the two can be found from each other.
+        using var activity = MessagingDiagnostics.Source.StartActivity($"process {message.Type}", ActivityKind.Consumer);
+        activity?.SetTag("messaging.operation.type", "process");
+        activity?.SetTag("messaging.message.id", message.MessageId);
+        activity?.SetTag("messaging.message.conversation_id", message.CorrelationId);
+
+        try
+        {
+            return await ProcessAsync(message, cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            activity?.SetStatus(ActivityStatusCode.Error, exception.Message);
+            throw;
+        }
+    }
+
+    private async Task<bool> ProcessAsync(IncomingMessage message, CancellationToken cancellationToken)
     {
         var registration = registry.Resolve(message.Type);
         var payload = MessageTypeRegistry.Deserialize(registration, message.Payload);
