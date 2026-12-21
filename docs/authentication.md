@@ -79,6 +79,7 @@ Trade-offs accepted:
 - XSS is still serious: while the page is open, injected script can call the API as the user.
   The nginx configuration sends a strict Content Security Policy to reduce that risk, and
   Angular escapes template output by default.
+  Critical CSS inlining is turned off in `angular.json` because it needs an inline script.
 - The SPA and API must share a site (same origin through the dev proxy or nginx, or sibling
   subdomains) for a `SameSite=Strict` cookie to be sent. A cross-site deployment would need
   `SameSite=None`, explicit CORS origins with credentials, and an anti-forgery token.

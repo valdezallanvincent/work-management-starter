@@ -4,7 +4,7 @@ Status: accepted
 
 ## Context
 
-Angular 21 applications are zoneless by default, and Signals are the primitive change detection
+Angular 22 applications are zoneless by default, and Signals are the primitive change detection
 is built on. HTTP calls, debounced input and router events are still naturally expressed as
 Observables. Both are needed; the question is where each belongs.
 

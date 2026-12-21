@@ -141,7 +141,7 @@ client/src/app/
   layout/          application shell: sidebar, toolbar, notifications and user menus
 ```
 
-- Every route below the shell is lazy loaded; the initial bundle is roughly 110 kB compressed.
+- Every route below the shell is lazy loaded; the initial bundle is roughly 120 kB compressed.
 - Server data flows through RxJS (`switchMap` cancels superseded requests) and is exposed to
   templates as signals with `toSignal`. Local UI state is plain signals. See
   [ADR 0007](decisions/0007-signals-and-rxjs.md).

@@ -81,6 +81,15 @@ jobs:
       - name: Build
         run: npm run build
 
+      # nginx sends a policy that blocks inline scripts. Angular's critical CSS inlining relies on one,
+      # and re-enabling it would leave the global stylesheet unapplied without failing the build.
+      - name: Check index.html works under the Content Security Policy
+        run: |
+          if grep -qE '<script>|<script [^>]*>[^<]|onload=' dist/client/browser/index.html; then
+            echo "::error::index.html contains inline script, which the Content Security Policy blocks"
+            exit 1
+          fi
+
       - name: Test
         run: npm test -- --watch=false
 
