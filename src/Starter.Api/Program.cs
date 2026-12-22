@@ -63,12 +63,22 @@ if (builder.Configuration.GetValue<bool>("ReverseProxy:TrustForwardedHeaders"))
     builder.Services.Configure<ForwardedHeadersOptions>(options =>
     {
         options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        // One entry per proxy in front of the API. Too low and every client shares the outer proxy's IP;
+        // too high and clients can spoof theirs.
+        options.ForwardLimit = builder.Configuration.GetValue("ReverseProxy:ForwardLimit", 1);
         options.KnownIPNetworks.Clear();
         options.KnownProxies.Clear();
     });
 }
 
 var app = builder.Build();
+
+if (args.Contains("--migrate"))
+{
+    // Lets a deployment update the schema with the application image before new instances start.
+    await app.Services.MigrateDatabaseAsync();
+    return;
+}
 
 app.UseForwardedHeaders();
 app.UseExceptionHandler();

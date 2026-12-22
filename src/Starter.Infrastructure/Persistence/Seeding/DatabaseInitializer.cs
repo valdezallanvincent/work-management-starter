@@ -8,6 +8,14 @@ namespace Starter.Infrastructure.Persistence.Seeding;
 
 public static class DatabaseInitializer
 {
+    public static async Task MigrateDatabaseAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
+    {
+        await using var scope = services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DatabaseInitializer))
+            .LogInformation("Applying database migrations");
+        await scope.ServiceProvider.GetRequiredService<StarterDbContext>().Database.MigrateAsync(cancellationToken);
+    }
+
     public static async Task InitializeDatabaseAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
     {
         await using var scope = services.CreateAsyncScope();
@@ -17,9 +25,7 @@ public static class DatabaseInitializer
 
         if (options.ApplyMigrationsOnStartup)
         {
-            var db = scope.ServiceProvider.GetRequiredService<StarterDbContext>();
-            logger.LogInformation("Applying database migrations");
-            await db.Database.MigrateAsync(cancellationToken);
+            await services.MigrateDatabaseAsync(cancellationToken);
         }
 
         if (options.SeedDevelopmentData)

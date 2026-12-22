@@ -1,0 +1,74 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  labels: { app: api }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: api }
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels: { app: api }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        # Runs before each new pod serves traffic. EF Core takes a database lock, so pods starting
+        # together are safe; when nothing is pending this only reads the history table.
+        - name: migrate
+          image: starter-api
+          args: ["--migrate"]
+          envFrom: &env
+            - configMapRef: { name: starter-config }
+            - secretRef: { name: starter-secrets }
+          securityContext: &locked
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources: &resources
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { memory: 512Mi }
+          volumeMounts: &tmp
+            - { name: tmp, mountPath: /tmp }
+      containers:
+        - name: api
+          image: starter-api
+          ports:
+            - { name: http, containerPort: 8080 }
+          envFrom: *env
+          securityContext: *locked
+          resources: *resources
+          volumeMounts: *tmp
+          startupProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 3
+            failureThreshold: 40
+          # Liveness checks only the process: restarting pods cannot fix a database outage.
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 15
+          readinessProbe:
+            httpGet: { path: /health/ready, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          lifecycle:
+            # Gives the Service time to stop routing here before the process begins shutting down.
+            preStop:
+              sleep: { seconds: 5 }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+spec:
+  selector: { app: api }
+  ports:
+    - { name: http, port: 8080, targetPort: http }

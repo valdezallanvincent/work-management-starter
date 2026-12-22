@@ -1,0 +1,16 @@
+# The API trusts X-Forwarded-For, so only the web pods may reach it. Otherwise any pod could
+# claim a client IP and get around the per-IP login limit. Needs a network plugin that enforces policies.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api-from-web-only
+spec:
+  podSelector:
+    matchLabels: { app: api }
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app: web }
+      ports:
+        - { port: http }

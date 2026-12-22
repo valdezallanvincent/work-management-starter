@@ -1,0 +1,26 @@
+# A starting point for a managed cluster with managed SQL Server and Redis. Before using it:
+#   1. point the images at your registry and pin a version,
+#   2. set the host names and TLS secret in ingress.yaml,
+#   3. create the starter-secrets Secret (see docs/kubernetes.md).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: starter
+resources:
+  - ../../base
+  - ingress.yaml
+  - scaling.yaml
+images:
+  - { name: starter-api, newName: registry.example.com/starter-api, newTag: "1.0.0" }
+  - { name: starter-web, newName: registry.example.com/starter-web, newTag: "1.0.0" }
+configMapGenerator:
+  - name: starter-config
+    behavior: merge
+    literals:
+      # Ingress controller and nginx: two proxies append to X-Forwarded-For before the API.
+      - ReverseProxy__ForwardLimit=2
+patches:
+  # The autoscaler owns the replica count; keeping it here would reset it on every apply.
+  - target: { kind: Deployment, name: api }
+    patch: |
+      - op: remove
+        path: /spec/replicas

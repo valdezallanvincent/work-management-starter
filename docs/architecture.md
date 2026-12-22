@@ -177,4 +177,5 @@ these caveats, all of which are handled or documented:
   same batch; the idempotent consumer covers anything that slips through.
 - **Rate limiting**: counters are per instance. Use a gateway (Azure Front Door, API Management)
   or a Redis-backed limiter for global limits.
-- **Migrations**: run once from the pipeline, not from every starting instance.
+- **Migrations**: run before new instances serve traffic, with the pipeline or the image's `--migrate`
+  mode, which the [Kubernetes manifests](kubernetes.md) use.

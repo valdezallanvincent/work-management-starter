@@ -1,0 +1,28 @@
+# Everything in one cluster, for a laptop (Docker Desktop, kind, minikube, k3d). Not for production:
+# the database is a single pod and demo data is seeded.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: starter
+resources:
+  - namespace.yaml
+  - ../../base
+  - sqlserver.yaml
+  - redis.yaml
+images:
+  - { name: starter-api, newTag: local }
+  - { name: starter-web, newTag: local }
+replicas:
+  - { name: api, count: 1 }
+  - { name: web, count: 1 }
+configMapGenerator:
+  - name: starter-config
+    behavior: merge
+    literals:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - Database__SeedDevelopmentData=true
+      - ConnectionStrings__Redis=redis:6379
+secretGenerator:
+  - name: starter-secrets
+    envs: [secrets.env]
+patches:
+  - path: api-database.yaml

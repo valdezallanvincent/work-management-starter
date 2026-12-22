@@ -20,7 +20,7 @@ Azure Service Bus queue run locally in Docker.
 | Frontend | Angular 22 (standalone, zoneless), Signals, RxJS, typed reactive forms, Angular Material, SCSS |
 | Testing | xUnit v3, Testcontainers (SQL Server), WebApplicationFactory, Vitest |
 | Observability | Structured logs, health checks, optional OpenTelemetry traces and metrics over OTLP |
-| Delivery | Docker, Docker Compose, GitHub Actions, Dependabot |
+| Delivery | Docker, Docker Compose, Kubernetes (Kustomize), GitHub Actions, Dependabot |
 
 ## Features
 
@@ -78,6 +78,7 @@ tests/
   Starter.IntegrationTests/    HTTP and database tests against SQL Server in a container
 client/                    Angular application (core, shared, features, layout)
 docker/servicebus/         Queue definition for the Service Bus emulator
+k8s/                       Kustomize base with local and production overlays
 docs/                      Architecture notes and decision records
 ```
 
@@ -113,6 +114,11 @@ all use the `SEED_DEFAULT_PASSWORD` from `.env`:
 | tomas.ruiz@kestrel-logistics.test | Member |
 
 The company and people are fictional.
+
+### In Kubernetes
+
+The same images run on any local cluster (Docker Desktop, kind, minikube, k3d) using the manifests
+in `k8s/`. See [docs/kubernetes.md](docs/kubernetes.md) for the steps and for the production overlay.
 
 ### API and client on the host
 
@@ -173,6 +179,7 @@ invalid value stops the application immediately rather than failing on first use
 | `OpenTelemetry:Enabled` | Export traces and metrics over OTLP; endpoint from `OTEL_EXPORTER_OTLP_ENDPOINT` | `false` |
 | `Cors:AllowedOrigins` | Only needed if the SPA is served from another origin | empty |
 | `ReverseProxy:TrustForwardedHeaders` | Trust `X-Forwarded-*` from a proxy in front of the API | `false` |
+| `ReverseProxy:ForwardLimit` | How many proxies sit in front of the API | `1` |
 
 Environment variables use double underscores, for example `ConnectionStrings__Database`.
 In Azure, the same keys map to App Service settings or Key Vault references.
@@ -232,7 +239,8 @@ cd client && npm test -- --watch=false
 
 `.github/workflows/ci.yml` builds and tests the backend in Release, fails on vulnerable NuGet
 packages, checks that the EF model has no unmigrated changes, builds and tests the client, audits
-production npm dependencies, and builds both container images. Dependabot keeps NuGet, npm,
+production npm dependencies, builds both container images, and deploys them to a temporary
+Kubernetes cluster. Dependabot keeps NuGet, npm,
 Docker and Actions dependencies current within the current major versions.
 
 Nothing is deployed by this repository. `docs/architecture.md` describes how the containers map
@@ -246,6 +254,7 @@ onto Azure services.
 - [Caching](docs/caching.md)
 - [Messaging](docs/messaging.md)
 - [Observability](docs/observability.md)
+- [Kubernetes](docs/kubernetes.md)
 - [Architecture decision records](docs/decisions/)
 
 ## Known limitations

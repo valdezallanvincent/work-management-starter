@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - api.yaml
+  - web.yaml
+  - network-policy.yaml
+configMapGenerator:
+  - name: starter-config
+    literals:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - Caching__Provider=Redis
+      - Database__ApplyMigrationsOnStartup=false
+      - Database__SeedDevelopmentData=false
+      - ReverseProxy__TrustForwardedHeaders=true

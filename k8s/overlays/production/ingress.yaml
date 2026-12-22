@@ -1,0 +1,20 @@
+# Sends everything to the web pods; nginx serves the SPA and proxies /api, keeping a single origin.
+# Uses the cluster's default ingress class. Set ingressClassName if there is none.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: starter
+spec:
+  tls:
+    - hosts: [starter.example.com]
+      secretName: starter-tls
+  rules:
+    - host: starter.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port: { name: http }

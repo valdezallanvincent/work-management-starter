@@ -22,6 +22,7 @@ client/coverage/
 # Environment and secrets
 .env
 *.env.local
+k8s/**/secrets.env
 appsettings.*.local.json
 
 # OS

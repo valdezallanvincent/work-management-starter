@@ -1,0 +1,24 @@
+# Builds the connection string from the same password SQL Server starts with.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: migrate
+          env:
+            - name: MSSQL_SA_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: starter-secrets, key: MSSQL_SA_PASSWORD }
+            - name: ConnectionStrings__Database
+              value: "Server=sqlserver,1433;Database=Starter;User Id=sa;Password=$(MSSQL_SA_PASSWORD);TrustServerCertificate=True"
+      containers:
+        - name: api
+          env:
+            - name: MSSQL_SA_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: starter-secrets, key: MSSQL_SA_PASSWORD }
+            - name: ConnectionStrings__Database
+              value: "Server=sqlserver,1433;Database=Starter;User Id=sa;Password=$(MSSQL_SA_PASSWORD);TrustServerCertificate=True"
