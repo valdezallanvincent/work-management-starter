@@ -82,8 +82,9 @@ The application keeps working. `RedisAppCache` fails open:
    database as if it were a cache miss.
 2. After a failure, Redis is bypassed for 30 seconds. Without this back-off every request would
    wait for a connection timeout before falling back.
-3. Connection timeouts are short (2 seconds to connect, 1 second per operation) and
-   `AbortOnConnectFail` is off, so startup does not depend on Redis either.
+3. The time to wait is short: 2 seconds to connect and 1 second for an operation. `AbortOnConnectFail` is off,
+   so the application also starts without Redis. The first request that needs the cache then takes a few seconds,
+   once.
 4. `/health/ready` reports `Degraded`, not `Unhealthy`, for Redis. Monitoring sees the problem,
    but instances are not taken out of the load balancer for a dependency they can live without.
 
@@ -93,5 +94,8 @@ removed until that entry expires. The lookup expiration (10 minutes by default) 
 that staleness. If that is not acceptable for some data, it should not be cached, or the
 invalidation should be made durable (for example, published through the outbox).
 
-These behaviours were verified by stopping the Redis container while the API was running, and
-the fallback and back-off logic is covered by `CachingTests`.
+This was checked by stopping and by freezing the Redis container while the API was running, and by starting
+the API without it. `CachingTests` covers the fallback and the back-off.
+
+Redis has a second job: counting requests for the [rate limits](api.md#rate-limits). That works in the same way.
+Without Redis, each copy of the API counts for itself.

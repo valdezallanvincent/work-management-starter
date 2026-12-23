@@ -149,9 +149,8 @@ small internal tool; per-project membership would be the next step for larger or
 
 ## Other protections
 
-- **Rate limiting**: login is limited per client IP (10 per minute by default); everything else
-  per user (or IP when anonymous). Questions to the assistant have their own limit of 10 per minute.
-  Rejections return `429` with `Retry-After`.
+- **Limits**: 10 sign-ins per minute for each IP address, and limits on the number, size and duration of all
+  other requests, see [api.md](api.md#rate-limits).
 - **Account enumeration**: login failures return the same response, and unknown emails are
   verified against a dummy hash so response times match those of real accounts.
 - **Input validation** on every request DTO; the page size is capped; sort columns are allow-listed.
@@ -159,5 +158,9 @@ small internal tool; per-project membership would be the next step for larger or
   the API refuses to start without a usable key.
 - **Forwarded headers** are trusted only when `ReverseProxy:TrustForwardedHeaders` is set, so
   clients cannot spoof their IP to dodge per-IP limits.
-- **Headers**: `X-Content-Type-Options` and `Referrer-Policy` from the API; nginx adds CSP and
-  frame protection for the SPA. HSTS is enabled outside Development.
+- **Headers**: every answer has `X-Content-Type-Options` and `Referrer-Policy`. Those of the API also have
+  `Cache-Control: no-store`, because they hold tokens or one user's data. nginx adds the Content Security Policy,
+  protection against being shown in a frame, and a ban on camera, microphone and location. HSTS is enabled
+  outside Development.
+
+[api.md](api.md#security) goes through the ten most serious API risks of OWASP and names what stands against each.

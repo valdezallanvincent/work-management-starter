@@ -105,18 +105,22 @@ their own exceptions to it (`IExceptionMapper`):
 
 | Exception | Status | Example `code` |
 | --- | --- | --- |
-| Model validation | 400 | field errors in `errors` |
+| Model validation | 400 | `bad_request`, with the fields in `errors` |
 | `AuthenticationFailedException` | 401 | `authentication_failed` |
 | `ForbiddenAccessException` | 403 | `forbidden` |
 | `NotFoundException` | 404 | `not_found` |
 | `ConflictException` | 409 | `project.key_taken` |
 | `ConcurrencyConflictException` | 409 | `concurrency_conflict` |
 | `DomainException` | 422 | `work_item.invalid_status_transition` |
+| Too large, or not readable for the web server | 413 or 400 | `bad_request` |
 | Too many requests | 429 | `rate_limited` |
 | AI model not available | 503 | `ai_unavailable` |
+| Took longer than 30 seconds | 504 | `gateway_timeout` |
 | anything else | 500 | `internal_error`, details only in logs |
 
-Every response includes `traceId`, which also appears in the structured logs.
+Errors that ASP.NET Core writes itself, for example for a missing token, get the name of their status as `code`.
+Every error includes `traceId`, which also appears in the structured logs. What else the API follows, such as
+versions, lists and limits, is described in [api.md](api.md).
 
 ## Application services
 
@@ -201,15 +205,17 @@ Settings use standard `Section__Key` environment variables, so no code changes a
 
 ## Scaling out
 
-The API holds no session state, so running several instances behind a load balancer works with
-these caveats, all of which are handled or documented:
+The API holds no session state, so several copies can run behind a load balancer. How to try that on one
+computer, and what was measured, is in [api.md](api.md#several-copies-behind-a-load-balancer). These parts need
+more than "start it twice":
 
-- **Cache**: switch `Caching:Provider` to `Redis` so invalidation reaches every instance.
+- **Cache and rate limits**: both are shared through Redis. Set `ConnectionStrings:Redis`, and `Caching:Provider`
+  to `Redis`. Without it, each copy has its own.
 - **Outbox**: rows are claimed with `UPDLOCK, READPAST`, so several dispatchers do not pick the
   same batch; the subscribers recognise anything that arrives twice.
-- **Assistant**: several instances may make the same vector twice. That wastes model time but does no
-  harm, because the results are equal.
-- **Rate limiting**: counters are per instance. Use a gateway (Azure Front Door, API Management)
-  or a Redis-backed limiter for global limits.
-- **Migrations**: run before new instances serve traffic, with the pipeline or the image's `--migrate`
+- **Work for one copy only**: migrations, demo data, the full sync for the assistant and making vectors take a
+  lock in SQL Server first (`sp_getapplock`). The others wait for it or leave the work to the copy that has it.
+- **Migrations**: run before new copies serve traffic, with the pipeline or the image's `--migrate`
   mode, which the [Kubernetes manifests](kubernetes.md) use.
+
+The reasons are in [ADR 0012](decisions/0012-several-copies-of-the-api.md).

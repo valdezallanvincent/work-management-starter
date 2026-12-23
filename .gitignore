@@ -30,5 +30,6 @@ appsettings.*.local.json
 Thumbs.db
 
 # Private study notes
+docs/INTERVIEW.md
 docs/interview-guide.md
 docs/REVIEWER.md

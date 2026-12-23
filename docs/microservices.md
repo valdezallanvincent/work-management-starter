@@ -108,6 +108,18 @@ A service that is down gives an error within seconds instead of a request that h
 What you get for it: a service can be deployed, scaled or restarted alone, and a problem in one does not
 take down the rest.
 
+## Several copies of a service
+
+Each service can run more than once. nginx spreads the requests, and Service Bus gives each message to one of
+the copies:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.microservices.yml up --build --scale api=2 --scale notifications=2 --scale assistant=2
+```
+
+This was tested with the smoke test and a real AI model. How it works is described in
+[api.md](api.md#several-copies-behind-a-load-balancer).
+
 ## Things to know
 
 - All three databases are on one SQL Server here, to save memory. Nothing depends on that: each service only

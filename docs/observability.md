@@ -4,6 +4,8 @@
 
 - Structured logs (JSON outside Development). Every error response carries a `traceId` that also
   appears in the logs.
+- nginx writes one line for each request, with the copy that answered it (`copy=`) and the time it took. See it
+  with `docker compose logs web`.
 - `/health/live` says that the process runs. `/health/ready` also checks what it depends on: its database,
   Redis when it is used, and for the separate services the public key from the API. The AI model is not part
   of it, because everything else works without one.

@@ -138,17 +138,21 @@ these from a vault, for example Azure Key Vault through the Secrets Store CSI dr
 Autoscaling needs the metrics server.
 
 To run the modules as services there as well, add `../../components/microservices` under `components` and
-create the secrets `notifications-secrets` and `assistant-secrets`, each with
-`ConnectionStrings__Database` for its own database and `Messaging__ServiceBus__ConnectionString`. The API's
-secret needs the Service Bus connection too.
+create the secrets `notifications-secrets` and `assistant-secrets`. Each needs `ConnectionStrings__Database` for
+its own database, `ConnectionStrings__Redis` for the shared rate limits, and
+`Messaging__ServiceBus__ConnectionString`. The API's secret needs the Service Bus connection too.
 
 ## Choices
 
 **Migrations run in an init container.** Each new pod runs its image with `--migrate` before it
-starts. EF Core takes a database lock, so pods starting together are safe. The catch is that the
+starts. Pods that start together take turns with a lock in SQL Server. The catch is that the
 application's login needs permission to change the schema, and a migration must work with the
 previous version of the code, which still serves traffic during the rollout. Where the runtime
 login must be restricted, remove the init container and run the same command as a pipeline step.
+
+**The cluster is the load balancer.** nginx sends requests to the Service `api`, and Kubernetes chooses the pod.
+New pods get requests as soon as they are ready, and pods are replaced one after the other. That is more than
+Docker Compose can do, see [api.md](api.md#several-copies-behind-a-load-balancer).
 
 **The proxy count matters.** The API reads client IPs from `X-Forwarded-For` for its login limit.
 Compose and port-forwarding have one proxy (nginx); an Ingress adds a second.
@@ -177,5 +181,4 @@ without templating. Helm would make sense for distributing the application to ot
 
 ## Limits
 
-- Rate limits are counted per pod, so the effective limit grows with the replica count.
-- The local SQL Server is a single pod. It is for development only.
+- The local SQL Server and Redis are single pods. They are for development only.

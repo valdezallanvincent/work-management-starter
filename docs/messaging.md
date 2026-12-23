@@ -71,6 +71,9 @@ If the same message arrives twice at the same moment, both copies pass the check
 the id. The other fails on the primary key and its notification is rolled back. Delivery is therefore "at
 least once", and the effect happens once.
 
+Two different messages can also meet on the same row, for example two changes of one work item. One of them
+then fails to save. The subscriber handles it again at once, now with the data that the other one saved.
+
 ## Transports
 
 | | `InProcess` (default) | `AzureServiceBus` |

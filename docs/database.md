@@ -26,13 +26,55 @@ erDiagram
     WorkItems ||--o{ WorkItemComments : has
     Users ||--o{ WorkItemComments : writes
 
-    Users { guid Id PK; string Email UK; string Role; bool IsActive; int FailedLoginCount; rowversion RowVersion }
-    Projects { guid Id PK; string Key UK; string Status; guid OwnerId FK; rowversion RowVersion }
-    WorkItems { guid Id PK; guid ProjectId FK; int Status; int Priority; guid AssigneeId FK; date DueDate; rowversion RowVersion }
-    WorkItemComments { guid Id PK; guid WorkItemId FK; guid AuthorId FK; string Body; rowversion RowVersion }
-    RefreshTokens { guid Id PK; string TokenHash UK; guid FamilyId; datetimeoffset RevokedAtUtc }
-    OutboxMessages { guid Id PK; string Type; string Payload; int AttemptCount; datetimeoffset ProcessedAtUtc }
-    ContentSyncs { int Number PK; datetimeoffset StartedAtUtc }
+    Users {
+        guid Id PK
+        string Email UK
+        string Role
+        bool IsActive
+        int FailedLoginCount
+        rowversion RowVersion
+    }
+    Projects {
+        guid Id PK
+        string Key UK
+        string Status
+        guid OwnerId FK
+        rowversion RowVersion
+    }
+    WorkItems {
+        guid Id PK
+        guid ProjectId FK
+        int Status
+        int Priority
+        guid AssigneeId FK
+        date DueDate
+        rowversion RowVersion
+    }
+    WorkItemComments {
+        guid Id PK
+        guid WorkItemId FK
+        guid AuthorId FK
+        string Body
+        rowversion RowVersion
+    }
+    RefreshTokens {
+        guid Id PK
+        string TokenHash UK
+        guid FamilyId
+        datetimeoffset RevokedAtUtc
+    }
+    OutboxMessages {
+        guid Id PK
+        string Type
+        string Payload
+        int AttemptCount
+        datetimeoffset ProcessedAtUtc
+    }
+    ContentSyncs {
+        int Number PK
+        datetimeoffset StartedAtUtc
+        datetimeoffset FinishedAtUtc
+    }
 ```
 
 Auditable tables also carry `CreatedAtUtc`, `CreatedById`, `ModifiedAtUtc` and `ModifiedById`.
@@ -145,8 +187,9 @@ the operation reloads fresh data.
 ## Migrations in practice
 
 - Development and Docker Compose apply migrations on startup (`Database:ApplyMigrationsOnStartup`).
-  EF Core 10 takes a database lock while migrating, so concurrent starts are safe, but production
-  should still migrate from the deployment pipeline, before new instances start.
+  Production should migrate from the deployment pipeline, before new copies start.
+- Copies that start together migrate one after the other. EF Core has a lock for this, but it is inside the
+  database and cannot help while that does not exist yet. So `Databases.cs` takes one of its own in `master`.
 - The modules are migrated first and the core last, because one core migration moves existing notifications
   into the table of their module.
 - CI fails if one of the three models has changes without a migration
