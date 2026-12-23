@@ -45,6 +45,10 @@
     </div>
   </section>
 
+  @if (assistant.enabled()) {
+    <app-ask-project [projectId]="project.id" />
+  }
+
   <h2 class="section-title">Work items</h2>
   @if (itemResult(); as items) {
     @if (items.totalCount === 0) {

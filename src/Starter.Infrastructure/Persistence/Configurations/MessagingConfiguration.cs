@@ -23,12 +23,12 @@ internal sealed class OutboxMessageConfiguration : IEntityTypeConfiguration<Outb
     }
 }
 
-internal sealed class ProcessedMessageConfiguration : IEntityTypeConfiguration<ProcessedMessage>
+internal sealed class ContentSyncConfiguration : IEntityTypeConfiguration<ContentSync>
 {
-    public void Configure(EntityTypeBuilder<ProcessedMessage> builder)
+    public void Configure(EntityTypeBuilder<ContentSync> builder)
     {
-        builder.ToTable("ProcessedMessages");
-        builder.HasKey(m => new { m.MessageId, m.Consumer });
-        builder.Property(m => m.Consumer).HasMaxLength(100).IsUnicode(false);
+        builder.ToTable("ContentSyncs");
+        builder.HasKey(s => s.Number);
+        builder.Property(s => s.Number).UseIdentityColumn();
     }
 }

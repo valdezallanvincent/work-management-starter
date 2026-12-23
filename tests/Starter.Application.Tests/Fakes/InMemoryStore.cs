@@ -6,11 +6,9 @@ using Starter.Application.Common.Paging;
 using Starter.Application.Common.Persistence;
 using Starter.Application.Common.Security;
 using Starter.Application.Dashboard;
-using Starter.Application.Notifications;
 using Starter.Application.Projects;
 using Starter.Application.Users;
 using Starter.Application.WorkItems;
-using Starter.Domain.Notifications;
 using Starter.Domain.Projects;
 using Starter.Domain.Users;
 using Starter.Domain.WorkItems;
@@ -23,13 +21,12 @@ namespace Starter.Application.Tests.Fakes;
 /// these tests do not need are left unimplemented on purpose.
 /// </summary>
 internal sealed class InMemoryStore :
-    IUserRepository, IProjectRepository, IWorkItemRepository, IRefreshTokenRepository, INotificationRepository, IUnitOfWork
+    IUserRepository, IProjectRepository, IWorkItemRepository, IRefreshTokenRepository, IUnitOfWork
 {
     public List<User> Users { get; } = [];
     public List<Project> Projects { get; } = [];
     public List<WorkItem> WorkItems { get; } = [];
     public List<RefreshToken> RefreshTokens { get; } = [];
-    public List<Notification> Notifications { get; } = [];
     public int SaveCount { get; private set; }
 
     /// <summary>Simulates the database rejecting a save, for example because of a concurrent update.</summary>
@@ -137,15 +134,6 @@ internal sealed class InMemoryStore :
     }
 
     public void Add(RefreshToken token) => RefreshTokens.Add(token);
-
-    public Task<NotificationListDto> GetRecentAsync(Guid recipientId, int take, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-    public Task<Notification?> GetAsync(Guid recipientId, Guid notificationId, CancellationToken cancellationToken) =>
-        Task.FromResult(Notifications.FirstOrDefault(n => n.Id == notificationId && n.RecipientId == recipientId));
-
-    public Task<int> MarkAllReadAsync(Guid recipientId, DateTimeOffset now, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-    public void Add(Notification notification) => Notifications.Add(notification);
 }
 
 internal sealed class TestCurrentUser : ICurrentUser

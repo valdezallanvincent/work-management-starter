@@ -1,0 +1,33 @@
+# The services trust X-Forwarded-For like the API does, so only the web pods may reach them.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: services-from-web-only
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app, operator: In, values: [notifications, assistant] }
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app: web }
+      ports:
+        - { port: http }
+---
+# Added to the API's own policy: the services download the public key for checking access tokens.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api-from-services
+spec:
+  podSelector:
+    matchLabels: { app: api }
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: app, operator: In, values: [notifications, assistant] }
+      ports:
+        - { port: http }

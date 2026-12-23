@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Starter.Application.Dashboard;
+using Starter.ServiceDefaults;
 
 namespace Starter.Api.Controllers;
 

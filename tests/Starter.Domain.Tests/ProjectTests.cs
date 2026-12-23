@@ -19,6 +19,15 @@ public sealed class ProjectTests
     }
 
     [Fact]
+    public void Archiving_raises_one_event_for_all_the_work_it_cancels()
+    {
+        var project = TestData.ActiveProject();
+        project.Archive(TestData.Now);
+
+        Assert.Equal([new ProjectArchived(project.Id)], project.DomainEvents);
+    }
+
+    [Fact]
     public void Archived_projects_are_read_only_until_restored()
     {
         var project = TestData.ActiveProject();

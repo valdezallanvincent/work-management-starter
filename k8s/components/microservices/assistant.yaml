@@ -1,0 +1,72 @@
+# The AI features. See base/api.yaml for the reasons behind these settings.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: assistant
+  labels: { app: assistant }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: assistant }
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels: { app: assistant }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        - name: migrate
+          image: starter-assistant
+          args: ["--migrate"]
+          envFrom: &env
+            - configMapRef: { name: services-config }
+            - secretRef: { name: assistant-secrets }
+          securityContext: &locked
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources: &resources
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 384Mi }
+          volumeMounts: &tmp
+            - { name: tmp, mountPath: /tmp }
+      containers:
+        - name: assistant
+          image: starter-assistant
+          ports:
+            - { name: http, containerPort: 8080 }
+          envFrom: *env
+          securityContext: *locked
+          resources: *resources
+          volumeMounts: *tmp
+          startupProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 3
+            failureThreshold: 40
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 15
+          # Includes the database and the public key from the API.
+          readinessProbe:
+            httpGet: { path: /health/ready, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          lifecycle:
+            preStop:
+              sleep: { seconds: 5 }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: assistant
+spec:
+  selector: { app: assistant }
+  ports:
+    - { name: http, port: 8080, targetPort: http }

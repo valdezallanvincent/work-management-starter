@@ -43,12 +43,14 @@ public sealed class User : AuditableEntity
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(passwordHash);
 
-        return new User(
+        var user = new User(
             Guid.CreateVersion7(),
             NormalizeEmail(email),
             Guard.RequiredText(displayName, DisplayNameMaxLength, "user.display_name_invalid", "Display name"),
             role,
             passwordHash);
+        user.Raise(new UserChanged(user.Id));
+        return user;
     }
 
     public static string NormalizeEmail(string email)
@@ -84,8 +86,15 @@ public sealed class User : AuditableEntity
         LastLoginAtUtc = now;
     }
 
-    public void UpdateProfile(string displayName) =>
-        DisplayName = Guard.RequiredText(displayName, DisplayNameMaxLength, "user.display_name_invalid", "Display name");
+    public void UpdateProfile(string displayName)
+    {
+        var name = Guard.RequiredText(displayName, DisplayNameMaxLength, "user.display_name_invalid", "Display name");
+        if (DisplayName != name)
+        {
+            DisplayName = name;
+            Raise(new UserChanged(Id));
+        }
+    }
 
     public void ChangePasswordHash(string passwordHash)
     {

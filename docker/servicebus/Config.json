@@ -3,23 +3,53 @@
     "Namespaces": [
       {
         "Name": "sbemulatorns",
-        "Queues": [
+        "Queues": [],
+        "Topics": [
           {
-            "Name": "work-item-events",
+            "Name": "starter-events",
             "Properties": {
-              "DeadLetteringOnMessageExpiration": true,
               "DefaultMessageTimeToLive": "PT1H",
               "DuplicateDetectionHistoryTimeWindow": "PT5M",
-              "ForwardDeadLetteredMessagesTo": "",
-              "ForwardTo": "",
-              "LockDuration": "PT1M",
-              "MaxDeliveryCount": 5,
-              "RequiresDuplicateDetection": true,
-              "RequiresSession": false
-            }
+              "RequiresDuplicateDetection": true
+            },
+            "Subscriptions": [
+              {
+                "Name": "notifications",
+                "Properties": {
+                  "DeadLetteringOnMessageExpiration": true,
+                  "DefaultMessageTimeToLive": "PT1H",
+                  "LockDuration": "PT1M",
+                  "MaxDeliveryCount": 5,
+                  "ForwardDeadLetteredMessagesTo": "",
+                  "ForwardTo": "",
+                  "RequiresSession": false
+                },
+                "Rules": [
+                  { "Name": "work-item-assigned", "Properties": { "FilterType": "Correlation", "CorrelationFilter": { "Label": "work-item-assigned.v1" } } }
+                ]
+              },
+              {
+                "Name": "assistant",
+                "Properties": {
+                  "DeadLetteringOnMessageExpiration": true,
+                  "DefaultMessageTimeToLive": "PT1H",
+                  "LockDuration": "PT1M",
+                  "MaxDeliveryCount": 5,
+                  "ForwardDeadLetteredMessagesTo": "",
+                  "ForwardTo": "",
+                  "RequiresSession": false
+                },
+                "Rules": [
+                  { "Name": "work-item-changed", "Properties": { "FilterType": "Correlation", "CorrelationFilter": { "Label": "work-item-changed.v1" } } },
+                  { "Name": "comment-changed", "Properties": { "FilterType": "Correlation", "CorrelationFilter": { "Label": "comment-changed.v1" } } },
+                  { "Name": "comment-deleted", "Properties": { "FilterType": "Correlation", "CorrelationFilter": { "Label": "comment-deleted.v1" } } },
+                  { "Name": "user-changed", "Properties": { "FilterType": "Correlation", "CorrelationFilter": { "Label": "user-changed.v1" } } },
+                  { "Name": "content-sync-completed", "Properties": { "FilterType": "Correlation", "CorrelationFilter": { "Label": "content-sync-completed.v1" } } }
+                ]
+              }
+            ]
           }
-        ],
-        "Topics": []
+        ]
       }
     ],
     "Logging": {

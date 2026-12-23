@@ -21,6 +21,7 @@ internal sealed class WorkItemCommentConfiguration : IEntityTypeConfiguration<Wo
         builder.HasOne<WorkItem>().WithMany().HasForeignKey(c => c.WorkItemId).OnDelete(DeleteBehavior.Cascade);
         builder.HasOne<User>().WithMany().HasForeignKey(c => c.AuthorId).OnDelete(DeleteBehavior.Restrict);
 
+        builder.HasUncheckedRowVersion();
         builder.ConfigureAudit();
     }
 }

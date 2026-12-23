@@ -1,28 +1,25 @@
-using Azure.Messaging.ServiceBus;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Starter.Application.Authentication;
 using Starter.Application.Comments;
 using Starter.Application.Common.Caching;
 using Starter.Application.Common.Persistence;
 using Starter.Application.Common.Security;
-using Starter.Application.Notifications;
 using Starter.Application.Projects;
 using Starter.Application.Users;
 using Starter.Application.WorkItems;
 using Starter.Domain.Users;
-using Starter.Domain.WorkItems;
 using Starter.Infrastructure.Authentication;
 using Starter.Infrastructure.Caching;
 using Starter.Infrastructure.Messaging;
-using Starter.Infrastructure.Messaging.ServiceBus;
 using Starter.Infrastructure.Persistence;
 using Starter.Infrastructure.Persistence.Interceptors;
 using Starter.Infrastructure.Persistence.Repositories;
 using Starter.Infrastructure.Persistence.Seeding;
+using Starter.Messaging;
 
 namespace Starter.Infrastructure;
 
@@ -30,12 +27,12 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddSingleton(TimeProvider.System);
+        services.TryAddSingleton(TimeProvider.System);
 
         AddPersistence(services, configuration);
         AddAuthentication(services);
         AddCaching(services, configuration);
-        AddMessaging(services, configuration);
+        AddOutbox(services, configuration);
 
         return services;
     }
@@ -71,7 +68,6 @@ public static class DependencyInjection
         services.AddScoped<IProjectRepository, ProjectRepository>();
         services.AddScoped<IWorkItemRepository, WorkItemRepository>();
         services.AddScoped<ICommentRepository, CommentRepository>();
-        services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<DevelopmentDataSeeder>();
 
         services.AddHealthChecks().AddDbContextCheck<StarterDbContext>("database", tags: ["ready"]);
@@ -79,11 +75,15 @@ public static class DependencyInjection
 
     private static void AddAuthentication(IServiceCollection services)
     {
-        services.AddOptions<JwtOptions>().BindConfiguration(JwtOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
+        services.AddOptions<JwtOptions>().BindConfiguration(JwtOptions.SectionName)
+            .ValidateDataAnnotations()
+            .Validate(o => TokenKeys.IsValid(o.PrivateKey), "Jwt:PrivateKey must be an EC P-256 private key in PKCS#8 format, base64 on one line. scripts/new-env creates one.")
+            .ValidateOnStart();
         services.AddOptions<AuthenticationOptions>().BindConfiguration(AuthenticationOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
 
         services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
         services.AddSingleton<IPasswordHasher, IdentityPasswordHasher>();
+        services.AddSingleton<TokenKeys>();
         services.AddSingleton<IAccessTokenIssuer, JwtAccessTokenIssuer>();
     }
 
@@ -116,42 +116,27 @@ public static class DependencyInjection
         }
     }
 
-    private static void AddMessaging(IServiceCollection services, IConfiguration configuration)
+    /// <summary>The sending side of messaging. AddMessaging in Starter.Messaging adds the transport.</summary>
+    private static void AddOutbox(IServiceCollection services, IConfiguration configuration)
     {
-        services.AddOptions<MessagingOptions>().BindConfiguration(MessagingOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
+        var content = configuration.GetSection(ContentSyncOptions.SectionName).Get<ContentSyncOptions>() ?? new ContentSyncOptions();
         var messaging = configuration.GetSection(MessagingOptions.SectionName).Get<MessagingOptions>() ?? new MessagingOptions();
 
-        services.AddSingleton(new MessageTypeRegistry().Register<WorkItemAssigned>("work-item-assigned.v1"));
-        services.AddSingleton<MessageConsumer>();
+        services.AddSingleton(new OutboxEvents(contentIsWanted: content.Enabled));
+        services.AddScoped<ContentReader>();
+        services.AddScoped<MessageFactory>();
         services.AddSingleton<OutboxProcessor>();
+        services.AddSingleton<ContentSyncService>();
 
-        if (messaging.Transport == MessageTransport.AzureServiceBus)
+        if (!messaging.Enabled)
         {
-            var connectionString = messaging.ServiceBus.ConnectionString;
-            if (string.IsNullOrWhiteSpace(connectionString))
-            {
-                throw new InvalidOperationException("Messaging:Transport is AzureServiceBus but Messaging:ServiceBus:ConnectionString is not configured.");
-            }
-
-            // ServiceBusClient and its senders are thread-safe and expensive to create: one per application.
-            services.AddSingleton(_ => new ServiceBusClient(connectionString));
-            services.AddSingleton(provider => provider.GetRequiredService<ServiceBusClient>()
-                .CreateSender(provider.GetRequiredService<IOptions<MessagingOptions>>().Value.ServiceBus.QueueName));
-            services.AddScoped<IOutboxTransport, ServiceBusOutboxTransport>();
-
-            if (messaging.Enabled)
-            {
-                services.AddHostedService<ServiceBusConsumerService>();
-            }
-        }
-        else
-        {
-            services.AddScoped<IOutboxTransport, InProcessOutboxTransport>();
+            return;
         }
 
-        if (messaging.Enabled)
+        services.AddHostedService(provider => provider.GetRequiredService<OutboxProcessor>());
+        if (content is { Enabled: true, SyncOnStartup: true })
         {
-            services.AddHostedService(provider => provider.GetRequiredService<OutboxProcessor>());
+            services.AddHostedService(provider => provider.GetRequiredService<ContentSyncService>());
         }
     }
 }

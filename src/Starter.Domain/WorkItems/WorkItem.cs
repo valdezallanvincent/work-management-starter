@@ -52,7 +52,7 @@ public sealed class WorkItem : AuditableEntity
         project.EnsureCanAcceptWorkItems();
         EnsureDefined(priority);
 
-        return new WorkItem(
+        var workItem = new WorkItem(
             Guid.CreateVersion7(),
             project.Id,
             Guard.RequiredText(title, TitleMaxLength, "work_item.title_invalid", "Title"),
@@ -60,21 +60,35 @@ public sealed class WorkItem : AuditableEntity
             priority,
             reporterId,
             dueDate);
+        workItem.Raise(new WorkItemChanged(workItem.Id));
+        return workItem;
     }
 
     public void UpdateDetails(string title, string? description, DateOnly? dueDate)
     {
         EnsureOpenForChanges();
+        var previous = (Title, Description, DueDate);
         Title = Guard.RequiredText(title, TitleMaxLength, "work_item.title_invalid", "Title");
         Description = Guard.OptionalText(description, DescriptionMaxLength, "work_item.description_invalid", "Description");
         DueDate = dueDate;
+
+        if ((Title, Description, DueDate) != previous)
+        {
+            Raise(new WorkItemChanged(Id));
+        }
     }
 
     public void ChangePriority(WorkItemPriority priority)
     {
         EnsureOpenForChanges();
         EnsureDefined(priority);
+        if (Priority == priority)
+        {
+            return;
+        }
+
         Priority = priority;
+        Raise(new WorkItemChanged(Id));
     }
 
     public void AssignTo(Guid? assigneeId, Guid? assignedById, DateTimeOffset now)
@@ -94,6 +108,7 @@ public sealed class WorkItem : AuditableEntity
         }
 
         AssigneeId = assigneeId;
+        Raise(new WorkItemChanged(Id));
 
         if (assigneeId is { } assignee)
         {
@@ -122,6 +137,7 @@ public sealed class WorkItem : AuditableEntity
 
         Status = newStatus;
         CompletedAtUtc = newStatus == WorkItemStatus.Completed ? now : null;
+        Raise(new WorkItemChanged(Id));
     }
 
     private void EnsureOpenForChanges()

@@ -4,9 +4,6 @@ public sealed class DatabaseOptions
 {
     public const string SectionName = "Database";
 
-    /// <summary>Convenient for local development and containers. Production should apply migrations as a deployment step.</summary>
-    public bool ApplyMigrationsOnStartup { get; set; }
-
     public bool SeedDevelopmentData { get; set; }
 }
 

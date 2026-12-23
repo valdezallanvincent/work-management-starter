@@ -15,7 +15,14 @@ public abstract class Entity
 
     public IReadOnlyCollection<IDomainEvent> DomainEvents => _domainEvents.AsReadOnly();
 
-    protected void Raise(IDomainEvent domainEvent) => _domainEvents.Add(domainEvent);
+    /// <summary>One request can change several things about an entity. Equal events are kept once.</summary>
+    protected void Raise(IDomainEvent domainEvent)
+    {
+        if (!_domainEvents.Contains(domainEvent))
+        {
+            _domainEvents.Add(domainEvent);
+        }
+    }
 
     public void ClearDomainEvents() => _domainEvents.Clear();
 }

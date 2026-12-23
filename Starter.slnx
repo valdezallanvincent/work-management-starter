@@ -2,12 +2,20 @@
   <Folder Name="/src/">
     <Project Path="src/Starter.Api/Starter.Api.csproj" />
     <Project Path="src/Starter.Application/Starter.Application.csproj" />
+    <Project Path="src/Starter.Assistant/Starter.Assistant.csproj" />
+    <Project Path="src/Starter.Assistant.Service/Starter.Assistant.Service.csproj" />
+    <Project Path="src/Starter.Contracts/Starter.Contracts.csproj" />
     <Project Path="src/Starter.Domain/Starter.Domain.csproj" />
     <Project Path="src/Starter.Infrastructure/Starter.Infrastructure.csproj" />
+    <Project Path="src/Starter.Messaging/Starter.Messaging.csproj" />
+    <Project Path="src/Starter.Notifications/Starter.Notifications.csproj" />
+    <Project Path="src/Starter.Notifications.Service/Starter.Notifications.Service.csproj" />
+    <Project Path="src/Starter.ServiceDefaults/Starter.ServiceDefaults.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Starter.Application.Tests/Starter.Application.Tests.csproj" />
     <Project Path="tests/Starter.Domain.Tests/Starter.Domain.Tests.csproj" />
     <Project Path="tests/Starter.IntegrationTests/Starter.IntegrationTests.csproj" />
+    <Project Path="tests/Starter.Modules.Tests/Starter.Modules.Tests.csproj" />
   </Folder>
 </Solution>

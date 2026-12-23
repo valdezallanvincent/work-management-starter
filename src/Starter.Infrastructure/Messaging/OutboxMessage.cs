@@ -1,5 +1,11 @@
+using Starter.Messaging;
+
 namespace Starter.Infrastructure.Messaging;
 
+/// <summary>
+/// A domain event that still has to be passed on, saved in the same transaction as the change that raised
+/// it. So a change is never saved without its event, and no event is sent for a change that was rolled back.
+/// </summary>
 public sealed class OutboxMessage
 {
     private OutboxMessage()
@@ -26,11 +32,11 @@ public sealed class OutboxMessage
 
     public string? LastError { get; private set; }
 
-    public static OutboxMessage Create(SerializedMessage message, DateTimeOffset now, string? correlationId) => new()
+    public static OutboxMessage Create(string type, string payload, DateTimeOffset now, string? correlationId) => new()
     {
         Id = Guid.CreateVersion7(),
-        Type = message.Type,
-        Payload = message.Payload,
+        Type = type,
+        Payload = payload,
         CorrelationId = correlationId,
         OccurredAtUtc = now,
         NextAttemptAtUtc = now,
@@ -53,9 +59,7 @@ public sealed class OutboxMessage
             return;
         }
 
-        // Exponential backoff with a ceiling: 1x, 2x, 4x ... capped at 64x the base delay.
-        var factor = Math.Pow(2, Math.Min(AttemptCount - 1, 6));
-        NextAttemptAtUtc = now + (baseDelay * factor);
+        NextAttemptAtUtc = now + MessagingOptions.RetryDelay(baseDelay, AttemptCount);
     }
 
     public void DeadLetter(string error, DateTimeOffset now)

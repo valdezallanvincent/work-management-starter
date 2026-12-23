@@ -1,0 +1,46 @@
+# What the services need on one computer. Each has a database of its own, on the API's SQL Server: a server
+# of its own would take another 2 GB of memory each.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notifications
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: migrate
+          env: &database
+            - name: MSSQL_SA_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: starter-secrets, key: MSSQL_SA_PASSWORD }
+            - name: ConnectionStrings__Database
+              value: "Server=sqlserver,1433;Database=StarterNotifications;User Id=sa;Password=$(MSSQL_SA_PASSWORD);TrustServerCertificate=True"
+      containers:
+        - name: notifications
+          env: *database
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: assistant
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: migrate
+          env:
+            - name: MSSQL_SA_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: starter-secrets, key: MSSQL_SA_PASSWORD }
+            - name: ConnectionStrings__Database
+              value: "Server=sqlserver,1433;Database=StarterAssistant;User Id=sa;Password=$(MSSQL_SA_PASSWORD);TrustServerCertificate=True"
+      containers:
+        - name: assistant
+          env:
+            - name: MSSQL_SA_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: starter-secrets, key: MSSQL_SA_PASSWORD }
+            - name: ConnectionStrings__Database
+              value: "Server=sqlserver,1433;Database=StarterAssistant;User Id=sa;Password=$(MSSQL_SA_PASSWORD);TrustServerCertificate=True"
+            # Ollama on the computer itself. AI is off until Ai__Enabled is true, see docs/assistant.md.
+            - { name: Ai__Endpoint, value: "http://host.docker.internal:11434/v1" }

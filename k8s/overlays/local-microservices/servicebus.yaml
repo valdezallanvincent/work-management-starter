@@ -1,0 +1,48 @@
+# Microsoft's emulator of Azure Service Bus. For development only: it keeps its data in the same SQL Server.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: servicebus
+spec:
+  selector:
+    matchLabels: { app: servicebus }
+  strategy: { type: Recreate }
+  template:
+    metadata:
+      labels: { app: servicebus }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: servicebus
+          image: mcr.microsoft.com/azure-messaging/servicebus-emulator:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: amqp, containerPort: 5672 }
+            - { name: health, containerPort: 5300 }
+          env:
+            - { name: ACCEPT_EULA, value: "Y" }
+            - { name: SQL_SERVER, value: sqlserver }
+            - name: MSSQL_SA_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: starter-secrets, key: MSSQL_SA_PASSWORD }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 1Gi }
+          readinessProbe:
+            httpGet: { path: /health, port: health }
+            periodSeconds: 5
+          volumeMounts:
+            - { name: config, mountPath: /ServiceBus_Emulator/ConfigFiles/Config.json, subPath: Config.json }
+      volumes:
+        - name: config
+          configMap: { name: servicebus-config }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: servicebus
+spec:
+  selector: { app: servicebus }
+  ports:
+    - { name: amqp, port: 5672 }

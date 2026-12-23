@@ -33,7 +33,9 @@ public sealed class WorkItemComment : AuditableEntity
     public static WorkItemComment Create(WorkItem workItem, Guid authorId, string body)
     {
         ArgumentNullException.ThrowIfNull(workItem);
-        return new WorkItemComment(Guid.CreateVersion7(), workItem.Id, authorId, ValidateBody(body));
+        var comment = new WorkItemComment(Guid.CreateVersion7(), workItem.Id, authorId, ValidateBody(body));
+        comment.Raise(new CommentChanged(comment.Id));
+        return comment;
     }
 
     public void Edit(Guid editorId, string body)
@@ -45,7 +47,11 @@ public sealed class WorkItemComment : AuditableEntity
 
         Body = ValidateBody(body);
         IsEdited = true;
+        Raise(new CommentChanged(Id));
     }
+
+    /// <summary>Call this before removing the comment, so that others hear about it.</summary>
+    public void Delete() => Raise(new CommentDeleted(Id, WorkItemId));
 
     private static string ValidateBody(string body) =>
         Guard.RequiredText(body, BodyMaxLength, "comment.body_invalid", "Comment");

@@ -13,11 +13,19 @@ export class NotificationInboxService {
 
   readonly inbox = signal<NotificationList>({ items: [], unreadCount: 0 });
 
+  /** The last attempt to load failed, so the list may be out of date. */
+  readonly loadFailed = signal(false);
+
   load(): void {
     this.http
       .get<NotificationList>('/api/v1/notifications')
       .pipe(catchError(() => of(null)))
-      .subscribe((list) => list && this.inbox.set(list));
+      .subscribe((list) => {
+        this.loadFailed.set(list === null);
+        if (list) {
+          this.inbox.set(list);
+        }
+      });
   }
 
   markAllRead(): void {

@@ -16,6 +16,8 @@ import { LoadState, loadError, loadedData, withLoadState } from '../../shared/mo
 import { ProjectDetails } from '../../shared/models/project.models';
 import { WORK_ITEM_STATUSES, WorkItemSummary } from '../../shared/models/work-item.models';
 import { EnumLabelPipe } from '../../shared/pipes/enum-label.pipe';
+import { AskProject } from '../assistant/ask-project';
+import { AssistantService } from '../assistant/assistant.service';
 import { WorkItemFormDialog } from '../work-items/work-item-form-dialog';
 import { WorkItemTable } from '../work-items/work-item-table';
 import { WorkItemQuery, WorkItemsService } from '../work-items/work-items.service';
@@ -24,7 +26,7 @@ import { ProjectsService } from './projects.service';
 
 @Component({
   selector: 'app-project-details-page',
-  imports: [DatePipe, MatButtonModule, PageHeader, StatePanel, StatusBadge, EnumLabelPipe, WorkItemTable],
+  imports: [DatePipe, MatButtonModule, PageHeader, StatePanel, StatusBadge, EnumLabelPipe, WorkItemTable, AskProject],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './project-details-page.html',
   styleUrl: './project-details-page.scss',
@@ -34,6 +36,7 @@ export class ProjectDetailsPage {
   private readonly workItems = inject(WorkItemsService);
   private readonly dialog = inject(MatDialog);
   private readonly feedback = inject(FeedbackService);
+  protected readonly assistant = inject(AssistantService);
 
   /** Bound from the route parameter via withComponentInputBinding. */
   readonly id = input.required<string>();

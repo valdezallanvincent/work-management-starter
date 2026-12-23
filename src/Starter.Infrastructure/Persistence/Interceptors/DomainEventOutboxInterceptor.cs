@@ -10,7 +10,7 @@ namespace Starter.Infrastructure.Persistence.Interceptors;
 /// Converts domain events into outbox rows inside the same SaveChanges call, so the business change
 /// and the intent to publish are committed atomically. Nothing is sent to a broker here.
 /// </summary>
-internal sealed class DomainEventOutboxInterceptor(MessageTypeRegistry registry, TimeProvider timeProvider) : SaveChangesInterceptor
+internal sealed class DomainEventOutboxInterceptor(OutboxEvents events, TimeProvider timeProvider) : SaveChangesInterceptor
 {
     public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
         DbContextEventData eventData,
@@ -54,7 +54,10 @@ internal sealed class DomainEventOutboxInterceptor(MessageTypeRegistry registry,
         {
             foreach (var domainEvent in entity.DomainEvents)
             {
-                context.Add(OutboxMessage.Create(registry.Serialize(domainEvent), now, correlationId));
+                if (events.ToRow(domainEvent, now, correlationId) is { } row)
+                {
+                    context.Add(row);
+                }
             }
 
             entity.ClearDomainEvents();

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Starter.Api.Security;
 using Starter.Application.Common.Paging;
 using Starter.Application.Projects;
+using Starter.ServiceDefaults;
 
 namespace Starter.Api.Controllers;
 

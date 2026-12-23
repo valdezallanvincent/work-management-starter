@@ -4,12 +4,12 @@ name: starter
 
 services:
   sqlserver:
-    image: mcr.microsoft.com/mssql/server:2022-latest
+    image: mcr.microsoft.com/mssql/server:2025-latest
     environment:
       ACCEPT_EULA: "Y"
       MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env}
     ports:
-      - "1433:1433"
+      - "127.0.0.1:1433:1433"
     volumes:
       - sqlserver-data:/var/opt/mssql
     healthcheck:
@@ -21,8 +21,9 @@ services:
 
   redis:
     image: redis:7.4-alpine
+    # No password, so only this computer can connect to it.
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -32,19 +33,27 @@ services:
   api:
     build:
       context: .
-      dockerfile: src/Starter.Api/Dockerfile
+      dockerfile: src/Dockerfile
+      target: api
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__Database: "Server=sqlserver,1433;Database=Starter;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True"
       ConnectionStrings__Redis: "redis:6379"
       Caching__Provider: Redis
-      Jwt__SigningKey: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY in .env}
+      Jwt__PrivateKey: ${JWT_PRIVATE_KEY:?Set JWT_PRIVATE_KEY in .env, or create a new .env with scripts/new-env}
       Seed__DefaultPassword: ${SEED_DEFAULT_PASSWORD:?Set SEED_DEFAULT_PASSWORD in .env}
       ReverseProxy__TrustForwardedHeaders: "true"
       OpenTelemetry__Enabled: ${OTEL_ENABLED:-false}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://dashboard:18889
       Messaging__Transport: ${MESSAGING_TRANSPORT:-InProcess}
       Messaging__ServiceBus__ConnectionString: ${SERVICEBUS_CONNECTION_STRING:-}
+      Ai__Enabled: ${AI_ENABLED:-false}
+      Ai__Endpoint: ${AI_ENDPOINT:-http://host.docker.internal:11434/v1}
+      Ai__ChatModel: ${AI_CHAT_MODEL:-llama3.2:3b}
+      Ai__EmbeddingModel: ${AI_EMBEDDING_MODEL:-nomic-embed-text}
+    # Docker Desktop knows this name for the computer itself. On Linux it has to be added.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       sqlserver:
         condition: service_healthy
@@ -66,6 +75,8 @@ services:
     depends_on:
       api:
         condition: service_healthy
+        # nginx looks up the address of the API once, when it starts. A recreated container gets a new one.
+        restart: true
 
   # Optional local Azure Service Bus: `docker compose --profile servicebus up`, with the
   # MESSAGING_TRANSPORT and SERVICEBUS_CONNECTION_STRING values from .env.example set.
@@ -79,10 +90,20 @@ services:
     volumes:
       - ./docker/servicebus/Config.json:/ServiceBus_Emulator/ConfigFiles/Config.json:ro
     ports:
-      - "5672:5672"
+      - "127.0.0.1:5672:5672"
     depends_on:
       sqlserver:
         condition: service_healthy
+
+  # Optional stand-in for an AI model, to try the AI screens without downloading one. It is not an AI:
+  # `docker compose --profile model-stand-in up` with AI_ENABLED and AI_ENDPOINT set, see .env.example.
+  model-stand-in:
+    profiles: ["model-stand-in"]
+    image: node:24-alpine
+    command: ["node", "/app/server.mjs"]
+    user: node
+    volumes:
+      - ./docker/model-stand-in:/app:ro
 
   # Optional trace and metric viewer: `docker compose --profile observability up` with OTEL_ENABLED=true.
   # It keeps data in memory and has no login, so it is bound to localhost and is for development only.

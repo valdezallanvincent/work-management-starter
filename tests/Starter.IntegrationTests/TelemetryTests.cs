@@ -6,8 +6,10 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using OpenTelemetry;
 using OpenTelemetry.Trace;
-using Starter.Domain.WorkItems;
+using Starter.Contracts;
 using Starter.Infrastructure.Messaging;
+using Starter.Messaging;
+using Starter.Notifications;
 
 namespace Starter.IntegrationTests;
 
@@ -29,11 +31,10 @@ public sealed class TelemetryTests(ApiFactory factory)
         await traced.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(Ct);
         await client.PostAsJsonAsync("/api/v1/auth/login", new { email = "nobody@example.test", password = "irrelevant-password" }, Ct);
 
-        var message = traced.Services.GetRequiredService<MessageTypeRegistry>()
-            .Serialize(new WorkItemAssigned(Guid.NewGuid(), Guid.NewGuid(), "Orphan", Guid.NewGuid(), null, DateTimeOffset.UtcNow));
-        // The recipient does not exist, so the handler fails on a foreign key.
-        await Assert.ThrowsAnyAsync<Exception>(() => traced.Services.GetRequiredService<MessageConsumer>()
-            .ConsumeAsync(new IncomingMessage(Guid.NewGuid(), message.Type, message.Payload, "origin-trace", 1), Ct));
+        // The name does not fit in the column, so saving the notification fails.
+        var message = new WorkItemAssignedMessage(Guid.NewGuid(), Guid.NewGuid(), "Pilot scanners", Guid.NewGuid(), null, new string('x', 1000), DateTimeOffset.UtcNow);
+        await Assert.ThrowsAnyAsync<Exception>(() => traced.Services.GetServices<IMessageSubscriber>().Single(s => s.Name == NotificationsModule.SubscriberName)
+            .ConsumeAsync(new IncomingMessage(Guid.NewGuid(), WorkItemAssignedMessage.Name, MessageJson.Serialize(message), "origin-trace", 1), Ct));
 
         var request = Assert.Single(spans.All, s => s.Kind == ActivityKind.Server);
         Assert.Contains("auth/login", request.DisplayName, StringComparison.Ordinal);

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Starter.Application.Common.Security;
+using Starter.Domain.Common;
 using Starter.Domain.Projects;
 using Starter.Domain.Users;
 using Starter.Domain.WorkItems;
@@ -64,15 +65,16 @@ internal sealed class DevelopmentDataSeeder(
             Item(portal, "Rate limit public tracking lookups", WorkItemPriority.High, manager, null, WorkItemStatus.Open, null),
         };
 
-        foreach (var item in items)
-        {
-            item.ClearDomainEvents();
-        }
-
         db.WorkItems.AddRange(items);
         db.WorkItemComments.Add(WorkItemComment.Create(items[1], dev.Id, "Leeds has 14 units on site. Two need firmware updates before pairing."));
         db.WorkItemComments.Add(WorkItemComment.Create(items[1], manager.Id, "Thanks. Please log the firmware versions so we can plan the other depots."));
         db.WorkItemComments.Add(WorkItemComment.Create(items[5], analyst.Id, "Variance threshold agreed with finance on Monday's call."));
+
+        // Demo data should not send notifications. The assistant gets it from the content sync at startup.
+        foreach (var entity in db.ChangeTracker.Entries<Entity>().Select(e => e.Entity))
+        {
+            entity.ClearDomainEvents();
+        }
 
         await db.SaveChangesAsync(cancellationToken);
         logger.LogInformation("Seeded {UserCount} users, {ProjectCount} projects and {WorkItemCount} work items", users.Length, projects.Length, items.Count);

@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Starter.Domain.Notifications;
 using Starter.Domain.Projects;
 using Starter.Domain.Users;
 using Starter.Domain.WorkItems;
@@ -19,11 +18,9 @@ public sealed class StarterDbContext(DbContextOptions<StarterDbContext> options)
 
     public DbSet<WorkItemComment> WorkItemComments => Set<WorkItemComment>();
 
-    public DbSet<Notification> Notifications => Set<Notification>();
-
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
 
-    public DbSet<ProcessedMessage> ProcessedMessages => Set<ProcessedMessage>();
+    public DbSet<ContentSync> ContentSyncs => Set<ContentSync>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(StarterDbContext).Assembly);

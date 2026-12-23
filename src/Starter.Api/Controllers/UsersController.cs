@@ -4,6 +4,7 @@ using Starter.Api.Security;
 using Starter.Application.Common.Paging;
 using Starter.Application.Common.Security;
 using Starter.Application.Users;
+using Starter.ServiceDefaults;
 
 namespace Starter.Api.Controllers;
 

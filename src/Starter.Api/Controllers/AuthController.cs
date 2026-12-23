@@ -1,9 +1,9 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
-using Starter.Api.Configuration;
 using Starter.Api.Security;
 using Starter.Application.Authentication;
+using Starter.ServiceDefaults;
 
 namespace Starter.Api.Controllers;
 
@@ -18,7 +18,7 @@ public sealed class AuthController(IAuthService authService) : ApiControllerBase
     /// </summary>
     [HttpPost("login")]
     [AllowAnonymous]
-    [EnableRateLimiting(RateLimitingSetup.AuthenticationPolicy)]
+    [EnableRateLimiting(RateLimitPolicies.Authentication)]
     [ProducesResponseType<AccessTokenResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     public async Task<AccessTokenResponse> Login(LoginRequest request, CancellationToken cancellationToken) =>

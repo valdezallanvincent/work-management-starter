@@ -20,6 +20,21 @@ public sealed class UserTests
         Assert.Throws<DomainException>(() => User.Create(email, "Name", UserRole.Member, "hash"));
 
     [Fact]
+    public void Only_a_new_name_raises_an_event()
+    {
+        var user = NewUser();
+        user.ClearDomainEvents();
+
+        user.RecordSuccessfulLogin(TestData.Now);
+        user.ChangeRole(UserRole.Admin);
+        user.UpdateProfile("Dana Reyes");
+        Assert.Empty(user.DomainEvents);
+
+        user.UpdateProfile("Dana Okafor");
+        Assert.Equal([new UserChanged(user.Id)], user.DomainEvents);
+    }
+
+    [Fact]
     public void Account_locks_after_repeated_failures_and_unlocks_after_the_lockout_period()
     {
         var user = NewUser();

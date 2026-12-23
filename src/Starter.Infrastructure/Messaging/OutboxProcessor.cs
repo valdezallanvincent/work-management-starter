@@ -4,6 +4,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Starter.Infrastructure.Persistence;
+using Starter.Messaging;
 
 namespace Starter.Infrastructure.Messaging;
 
@@ -46,15 +47,16 @@ public sealed class OutboxProcessor(
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
     }
 
-    /// <summary>Processes one batch and returns how many messages were attempted.</summary>
+    /// <summary>Processes one batch and returns how many messages are done with for now.</summary>
     public async Task<int> ProcessBatchAsync(CancellationToken cancellationToken)
     {
         var settings = options.Value;
         await using var scope = scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<StarterDbContext>();
-        var transport = scope.ServiceProvider.GetRequiredService<IOutboxTransport>();
+        var messages = scope.ServiceProvider.GetRequiredService<MessageFactory>();
+        var transport = scope.ServiceProvider.GetRequiredService<IMessageTransport>();
 
-        var attempted = 0;
+        var handled = 0;
         var strategy = db.Database.CreateExecutionStrategy();
         await strategy.ExecuteAsync(async ct =>
         {
@@ -71,49 +73,68 @@ public sealed class OutboxProcessor(
                     """)
                 .ToListAsync(ct);
 
-            foreach (var message in batch)
+            handled = 0;
+            foreach (var row in batch)
             {
-                await DispatchAsync(transport, message, settings, ct);
+                if (!await TryDispatchAsync(messages, transport, row, settings, ct))
+                {
+                    break;
+                }
+
+                handled++;
             }
 
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
-            attempted = batch.Count;
         }, cancellationToken);
 
-        return attempted;
+        return handled;
     }
 
-    private async Task DispatchAsync(IOutboxTransport transport, OutboxMessage message, MessagingOptions settings, CancellationToken cancellationToken)
+    /// <summary>Returns false when the transport is away, because the rest of the batch would fail as well.</summary>
+    private async Task<bool> TryDispatchAsync(MessageFactory messages, IMessageTransport transport, OutboxMessage row, MessagingOptions settings, CancellationToken cancellationToken)
     {
         using var logScope = logger.BeginScope(new Dictionary<string, object?>
         {
-            ["MessageId"] = message.Id,
-            ["MessageType"] = message.Type,
-            ["CorrelationId"] = message.CorrelationId,
+            ["MessageId"] = row.Id,
+            ["MessageType"] = row.Type,
+            ["CorrelationId"] = row.CorrelationId,
         });
 
         try
         {
-            await transport.SendAsync(message, cancellationToken);
-            message.MarkProcessed(timeProvider.GetUtcNow());
+            foreach (var message in await messages.CreateAsync(row, cancellationToken))
+            {
+                await transport.SendAsync(message, cancellationToken);
+            }
+
+            row.MarkProcessed(timeProvider.GetUtcNow());
+        }
+        catch (TransportUnavailableException exception)
+        {
+            logger.LogWarning(
+                "Messages cannot be sent right now and stay in the outbox; trying again in {Delay} ({Reason})",
+                settings.PollingInterval, exception.InnerException?.Message);
+            return false;
         }
         catch (PoisonMessageException exception)
         {
-            message.DeadLetter(exception.Message, timeProvider.GetUtcNow());
+            row.DeadLetter(exception.Message, timeProvider.GetUtcNow());
             logger.LogError(exception, "Message dead-lettered: it cannot be processed");
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            message.RecordFailure(exception.Message, timeProvider.GetUtcNow(), settings.MaxAttempts, settings.RetryBaseDelay);
-            if (message.DeadLetteredAtUtc is not null)
+            row.RecordFailure(exception.Message, timeProvider.GetUtcNow(), settings.MaxAttempts, settings.RetryBaseDelay);
+            if (row.DeadLetteredAtUtc is not null)
             {
-                logger.LogError(exception, "Message dead-lettered after {Attempts} attempts", message.AttemptCount);
+                logger.LogError(exception, "Message dead-lettered after {Attempts} attempts", row.AttemptCount);
             }
             else
             {
-                logger.LogWarning(exception, "Message delivery failed (attempt {Attempt}); retry at {NextAttempt}", message.AttemptCount, message.NextAttemptAtUtc);
+                logger.LogWarning(exception, "Message delivery failed (attempt {Attempt}); retry at {NextAttempt}", row.AttemptCount, row.NextAttemptAtUtc);
             }
         }
+
+        return true;
     }
 }

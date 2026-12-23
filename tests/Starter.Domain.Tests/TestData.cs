@@ -11,8 +11,12 @@ internal static class TestData
 
     public static Project ActiveProject() => Project.Create(ProjectKey.Create("OPS"), "Operations", null, OwnerId);
 
-    public static WorkItem OpenItem(Project? project = null) =>
-        WorkItem.Create(project ?? ActiveProject(), "Replace depot scanners", null, WorkItemPriority.Medium, OwnerId, null);
+    public static WorkItem OpenItem(Project? project = null)
+    {
+        var item = WorkItem.Create(project ?? ActiveProject(), "Replace depot scanners", null, WorkItemPriority.Medium, OwnerId, null);
+        item.ClearDomainEvents();
+        return item;
+    }
 
     public static WorkItem ItemIn(WorkItemStatus status)
     {

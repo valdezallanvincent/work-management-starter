@@ -1,0 +1,72 @@
+# Tells people about work that was assigned to them. See base/api.yaml for the reasons behind these settings.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notifications
+  labels: { app: notifications }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: notifications }
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels: { app: notifications }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        - name: migrate
+          image: starter-notifications
+          args: ["--migrate"]
+          envFrom: &env
+            - configMapRef: { name: services-config }
+            - secretRef: { name: notifications-secrets }
+          securityContext: &locked
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources: &resources
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 384Mi }
+          volumeMounts: &tmp
+            - { name: tmp, mountPath: /tmp }
+      containers:
+        - name: notifications
+          image: starter-notifications
+          ports:
+            - { name: http, containerPort: 8080 }
+          envFrom: *env
+          securityContext: *locked
+          resources: *resources
+          volumeMounts: *tmp
+          startupProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 3
+            failureThreshold: 40
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 15
+          # Includes the database and the public key from the API.
+          readinessProbe:
+            httpGet: { path: /health/ready, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          lifecycle:
+            preStop:
+              sleep: { seconds: 5 }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: notifications
+spec:
+  selector: { app: notifications }
+  ports:
+    - { name: http, port: 8080, targetPort: http }

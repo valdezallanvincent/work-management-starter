@@ -1,0 +1,93 @@
+# The same application with notifications and the assistant running as services of their own. It changes
+# and extends the main file, so both are needed:
+#   docker compose -f docker-compose.yml -f docker-compose.microservices.yml up --build
+#
+# It is a separate Compose project with its own data, so switching between the two versions loses nothing.
+# Both use the same ports, so stop one before starting the other.
+name: starter-microservices
+
+x-service: &service
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  depends_on:
+    sqlserver:
+      condition: service_healthy
+    # Tokens are checked with a public key that comes from the API.
+    api:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+    interval: 10s
+    timeout: 5s
+    retries: 10
+    start_period: 30s
+
+x-service-environment: &service-environment
+  ASPNETCORE_ENVIRONMENT: Development
+  Database__ApplyMigrationsOnStartup: "true"
+  Jwt__KeysUrl: http://api:8080/.well-known/jwks.json
+  Messaging__ServiceBus__ConnectionString: &servicebus-connection "Endpoint=sb://servicebus;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;"
+  ReverseProxy__TrustForwardedHeaders: "true"
+  OpenTelemetry__Enabled: ${OTEL_ENABLED:-false}
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://dashboard:18889
+
+services:
+  api:
+    environment:
+      Modules__Notifications: "false"
+      Modules__Assistant: "false"
+      Messaging__Transport: AzureServiceBus
+      # The emulator accepts only this well-known key, so it is not a secret.
+      Messaging__ServiceBus__ConnectionString: *servicebus-connection
+    depends_on:
+      servicebus-ready:
+        condition: service_completed_successfully
+
+  notifications:
+    <<: *service
+    build:
+      context: .
+      dockerfile: src/Dockerfile
+      target: notifications
+    environment:
+      <<: *service-environment
+      ConnectionStrings__Database: "Server=sqlserver,1433;Database=StarterNotifications;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True"
+
+  assistant:
+    <<: *service
+    build:
+      context: .
+      dockerfile: src/Dockerfile
+      target: assistant
+    environment:
+      <<: *service-environment
+      ConnectionStrings__Database: "Server=sqlserver,1433;Database=StarterAssistant;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True"
+      Ai__Enabled: ${AI_ENABLED:-false}
+      Ai__Endpoint: ${AI_ENDPOINT:-http://host.docker.internal:11434/v1}
+      Ai__ChatModel: ${AI_CHAT_MODEL:-llama3.2:3b}
+      Ai__EmbeddingModel: ${AI_EMBEDDING_MODEL:-nomic-embed-text}
+
+  web:
+    volumes:
+      - ./docker/microservices/routes.conf:/etc/nginx/extra-locations/routes.conf:ro
+    depends_on:
+      notifications:
+        condition: service_healthy
+        restart: true
+      assistant:
+        condition: service_healthy
+        restart: true
+
+  # Optional in the main file, required here: it carries the messages between the services.
+  servicebus:
+    profiles: !reset []
+
+  # Waits until the emulator has created its topic, which takes about half a minute. Its image has no shell
+  # to run a health check in. Without this the services work too, but log errors until their retries succeed.
+  servicebus-ready:
+    # The Redis image is only used for its shell. It is needed anyway, so nothing extra is downloaded.
+    image: redis:7.4-alpine
+    command: ["sh", "-c", "until wget -qO- http://servicebus:5300/health 2>/dev/null; do sleep 1; done"]
+    depends_on:
+      servicebus:
+        condition: service_started

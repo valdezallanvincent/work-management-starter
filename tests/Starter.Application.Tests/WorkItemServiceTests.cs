@@ -35,6 +35,7 @@ public sealed class WorkItemServiceTests
     private WorkItem AddItem(Guid? assigneeId = null)
     {
         var item = WorkItem.Create(_project, "Pick list export", null, WorkItemPriority.Medium, _owner.Id, null);
+        item.ClearDomainEvents();
         if (assigneeId is not null)
         {
             item.AssignTo(assigneeId, _owner.Id, DateTimeOffset.UtcNow);
@@ -68,7 +69,7 @@ public sealed class WorkItemServiceTests
         var result = await _service.AssignAsync(item.Id, new AssignWorkItemRequest(_member.Id, Version(item)), Ct);
 
         Assert.Equal(_member.Id, result.AssigneeId);
-        Assert.IsType<WorkItemAssigned>(Assert.Single(item.DomainEvents));
+        Assert.Single(item.DomainEvents.OfType<WorkItemAssigned>());
     }
 
     [Fact]

@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using System.Text;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -9,6 +8,7 @@ using Starter.Domain.Users;
 namespace Starter.Infrastructure.Authentication;
 
 internal sealed class JwtAccessTokenIssuer(
+    TokenKeys keys,
     IOptions<JwtOptions> jwtOptions,
     IOptions<AuthenticationOptions> authOptions,
     TimeProvider timeProvider) : IAccessTokenIssuer
@@ -36,9 +36,7 @@ internal sealed class JwtAccessTokenIssuer(
                 new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
                 new Claim("role", user.Role.ToString()),
             ]),
-            SigningCredentials = new SigningCredentials(
-                new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.SigningKey)),
-                SecurityAlgorithms.HmacSha256),
+            SigningCredentials = keys.SigningCredentials,
         };
 
         return new AccessToken(_handler.CreateToken(descriptor), expires);

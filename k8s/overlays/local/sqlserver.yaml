@@ -16,7 +16,7 @@ spec:
         fsGroup: 10001
       containers:
         - name: sqlserver
-          image: mcr.microsoft.com/mssql/server:2022-latest
+          image: mcr.microsoft.com/mssql/server:2025-latest
           imagePullPolicy: IfNotPresent
           ports:
             - { name: sql, containerPort: 1433 }

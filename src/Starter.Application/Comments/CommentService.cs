@@ -62,6 +62,7 @@ internal sealed class CommentService(
             comment.AuthorId == currentUser.UserId || currentUser.Role == UserRole.Admin,
             "Only the author or an administrator can delete a comment.");
 
+        comment.Delete();
         comments.Remove(comment);
         await unitOfWork.SaveChangesAsync(cancellationToken);
     }

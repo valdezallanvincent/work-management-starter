@@ -31,14 +31,14 @@ public sealed class WorkItemTests
         item.AssignTo(assignee, TestData.OwnerId, TestData.Now);
         item.AssignTo(assignee, TestData.OwnerId, TestData.Now);
 
-        var assigned = Assert.IsType<WorkItemAssigned>(Assert.Single(item.DomainEvents));
+        var assigned = Assert.Single(item.DomainEvents.OfType<WorkItemAssigned>());
         Assert.Equal(assignee, assigned.AssigneeId);
         Assert.Equal(item.Id, assigned.WorkItemId);
         Assert.Equal(TestData.OwnerId, assigned.AssignedById);
     }
 
     [Fact]
-    public void Unassigning_raises_no_event()
+    public void Unassigning_notifies_nobody()
     {
         var item = TestData.OpenItem();
         item.AssignTo(Guid.NewGuid(), null, TestData.Now);
@@ -47,7 +47,7 @@ public sealed class WorkItemTests
         item.AssignTo(null, null, TestData.Now);
 
         Assert.Null(item.AssigneeId);
-        Assert.Empty(item.DomainEvents);
+        Assert.Equal([new WorkItemChanged(item.Id)], item.DomainEvents);
     }
 
     [Theory]
@@ -81,6 +81,42 @@ public sealed class WorkItemTests
 
         Assert.Equal("Update labels", item.Title);
         Assert.Null(item.Description);
+    }
+
+    [Fact]
+    public void Several_changes_in_one_request_raise_one_event()
+    {
+        var item = WorkItem.Create(TestData.ActiveProject(), "Update labels", null, WorkItemPriority.Low, TestData.OwnerId, null);
+        item.UpdateDetails("Update pallet labels", "Both depots", new DateOnly(2026, 4, 1));
+        item.ChangePriority(WorkItemPriority.High);
+
+        Assert.Equal([new WorkItemChanged(item.Id)], item.DomainEvents);
+    }
+
+    [Fact]
+    public void Saving_without_a_difference_raises_no_event()
+    {
+        var item = TestData.ItemIn(WorkItemStatus.InProgress);
+
+        item.UpdateDetails(item.Title, item.Description, item.DueDate);
+        item.ChangePriority(item.Priority);
+        item.AssignTo(item.AssigneeId, TestData.OwnerId, TestData.Now);
+        item.ChangeStatus(item.Status, TestData.Now);
+
+        Assert.Empty(item.DomainEvents);
+    }
+
+    [Fact]
+    public void Comments_raise_an_event_when_written_edited_and_deleted()
+    {
+        var item = TestData.OpenItem();
+        var comment = WorkItemComment.Create(item, TestData.MemberId, "Printed the first batch");
+        comment.Edit(TestData.MemberId, "Printed the first two batches");
+        Assert.Equal([new CommentChanged(comment.Id)], comment.DomainEvents);
+
+        comment.ClearDomainEvents();
+        comment.Delete();
+        Assert.Equal([new CommentDeleted(comment.Id, item.Id)], comment.DomainEvents);
     }
 
     [Fact]

@@ -1,0 +1,15 @@
+# Sends the paths of the two services to them. client/nginx.conf includes every file in this folder.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  template:
+    spec:
+      containers:
+        - name: web
+          volumeMounts:
+            - { name: routes, mountPath: /etc/nginx/extra-locations }
+      volumes:
+        - name: routes
+          configMap: { name: web-routes }

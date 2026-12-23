@@ -21,6 +21,8 @@ configMapGenerator:
       - ASPNETCORE_ENVIRONMENT=Development
       - Database__SeedDevelopmentData=true
       - ConnectionStrings__Redis=redis:6379
+      # AI is off until Ai__Enabled is true, see docs/assistant.md. This is Ollama on the computer itself.
+      - Ai__Endpoint=http://host.docker.internal:11434/v1
 secretGenerator:
   - name: starter-secrets
     envs: [secrets.env]

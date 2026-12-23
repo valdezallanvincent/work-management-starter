@@ -1,0 +1,6 @@
+# Lets Kubernetes use the same file as Docker Compose.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+configMapGenerator:
+  - name: web-routes
+    files: [routes.conf]

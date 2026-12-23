@@ -33,13 +33,18 @@
             <button mat-button type="button" (click)="notifications.markAllRead()">Mark all read</button>
           }
         </div>
+        @if (notifications.loadFailed()) {
+          <div class="inbox-empty" role="alert">Notifications are not available right now.</div>
+        }
         @for (item of notifications.inbox().items; track item.id) {
           <a mat-menu-item [routerLink]="item.workItemId ? ['/work-items', item.workItemId] : null" [class.unread]="!item.readAtUtc">
             <span class="inbox-message">{{ item.message }}</span>
             <span class="inbox-time">{{ item.createdAtUtc | date: 'short' }}</span>
           </a>
         } @empty {
-          <div class="inbox-empty">No notifications.</div>
+          @if (!notifications.loadFailed()) {
+            <div class="inbox-empty">No notifications.</div>
+          }
         }
       </mat-menu>
 

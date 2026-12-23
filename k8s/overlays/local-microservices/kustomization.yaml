@@ -1,0 +1,26 @@
+# The local overlay with notifications and the assistant as services of their own. It uses the same
+# namespace and database server, so it can replace the normal version in a running cluster.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: starter
+resources:
+  - ../local
+  - servicebus.yaml
+  - ../../../docker/servicebus
+components:
+  - ../../components/microservices
+replicas:
+  - { name: notifications, count: 1 }
+  - { name: assistant, count: 1 }
+# The emulator accepts only this well-known key, so it is not really a secret. With Azure it would be.
+secretGenerator:
+  - name: starter-secrets
+    behavior: merge
+    literals: &servicebus
+      - Messaging__ServiceBus__ConnectionString=Endpoint=sb://servicebus;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;
+  - name: notifications-secrets
+    literals: *servicebus
+  - name: assistant-secrets
+    literals: *servicebus
+patches:
+  - path: services.yaml

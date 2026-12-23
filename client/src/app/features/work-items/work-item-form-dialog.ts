@@ -10,6 +10,8 @@ import { Observable } from 'rxjs';
 import { LookupService } from '../../core/services/lookup.service';
 import { errorMessage } from '../../shared/models/load-state';
 import { WORK_ITEM_PRIORITIES, WorkItemDetails, WorkItemPriority } from '../../shared/models/work-item.models';
+import { AssistantService } from '../assistant/assistant.service';
+import { SimilarItems } from '../assistant/similar-items';
 import { WorkItemsService } from './work-items.service';
 
 export interface WorkItemFormData {
@@ -20,7 +22,7 @@ export interface WorkItemFormData {
 /** Creates a work item, or edits title, description, priority and due date of an existing one. */
 @Component({
   selector: 'app-work-item-form-dialog',
-  imports: [ReactiveFormsModule, MatDialogModule, MatFormFieldModule, MatInputModule, MatSelectModule, MatButtonModule],
+  imports: [ReactiveFormsModule, MatDialogModule, MatFormFieldModule, MatInputModule, MatSelectModule, MatButtonModule, SimilarItems],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h2 mat-dialog-title>{{ existing ? 'Edit work item' : 'New work item' }}</h2>
@@ -46,6 +48,9 @@ export interface WorkItemFormData {
             <mat-error>Title is required.</mat-error>
           }
         </mat-form-field>
+        @if (!existing && assistant.enabled()) {
+          <app-similar-items [projectId]="projectId()" [title]="title()" />
+        }
         <div class="form-row">
           <mat-form-field appearance="outline">
             <mat-label>Priority</mat-label>
@@ -92,6 +97,7 @@ export class WorkItemFormDialog {
   private readonly dialogRef = inject(MatDialogRef<WorkItemFormDialog, WorkItemDetails>);
   private readonly data = inject<WorkItemFormData>(MAT_DIALOG_DATA, { optional: true }) ?? {};
   private readonly lookups = inject(LookupService);
+  protected readonly assistant = inject(AssistantService);
 
   protected readonly existing = this.data.existing;
   protected readonly priorities = WORK_ITEM_PRIORITIES;
@@ -108,6 +114,8 @@ export class WorkItemFormDialog {
     assigneeId: [''],
     description: [this.existing?.description ?? ''],
   });
+  protected readonly projectId = toSignal(this.form.controls.projectId.valueChanges, { initialValue: this.form.controls.projectId.value });
+  protected readonly title = toSignal(this.form.controls.title.valueChanges, { initialValue: this.form.controls.title.value });
 
   protected save(): void {
     if (this.form.invalid) {

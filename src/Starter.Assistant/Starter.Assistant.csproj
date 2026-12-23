@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\Starter.Contracts\Starter.Contracts.csproj" />
+    <ProjectReference Include="..\Starter.Messaging\Starter.Messaging.csproj" />
+    <ProjectReference Include="..\Starter.ServiceDefaults\Starter.ServiceDefaults.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.AI" />
+    <PackageReference Include="Microsoft.Extensions.AI.OpenAI" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Starter.IntegrationTests" />
+    <InternalsVisibleTo Include="Starter.Modules.Tests" />
+  </ItemGroup>
+</Project>

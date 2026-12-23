@@ -1,0 +1,29 @@
+# Runs notifications and the assistant as services of their own instead of inside the API. An overlay that
+# adds this has to provide the two databases and the Service Bus connection in the secrets
+# notifications-secrets and assistant-secrets. See overlays/local-microservices.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - notifications.yaml
+  - assistant.yaml
+  - network-policy.yaml
+  - ../../../docker/microservices
+images:
+  - { name: starter-notifications, newTag: local }
+  - { name: starter-assistant, newTag: local }
+configMapGenerator:
+  - name: starter-config
+    behavior: merge
+    literals:
+      - Modules__Notifications=false
+      - Modules__Assistant=false
+      - Messaging__Transport=AzureServiceBus
+  # The services do not get the API's settings and secrets. Above all, they never see the private key.
+  - name: services-config
+    literals:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - Database__ApplyMigrationsOnStartup=false
+      - Jwt__KeysUrl=http://api:8080/.well-known/jwks.json
+      - ReverseProxy__TrustForwardedHeaders=true
+patches:
+  - path: web-routes.yaml

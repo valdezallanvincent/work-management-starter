@@ -67,6 +67,7 @@ public sealed class Project : AuditableEntity
 
         Status = ProjectStatus.Archived;
         ArchivedAtUtc = now;
+        Raise(new ProjectArchived(Id));
     }
 
     public void Restore()
