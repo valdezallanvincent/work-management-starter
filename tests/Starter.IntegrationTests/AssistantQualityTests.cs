@@ -33,9 +33,20 @@ public sealed class AssistantQualityTests(ApiFactory factory, ITestOutputHelper 
         ("When is the pairing training?", "Train shift leads on scanner pairing", "March"),
         ("What weight difference was agreed with finance?", "Flag invoices with weight variance above 5%", "5"),
         ("Why do we need limits on the tracking page?", "Rate limit public tracking lookups", "bots"),
+        ("Who asked for dark mode?", "Dark mode for the customer portal", "customers"),
+        ("What are we waiting for from the vendor?", "Pilot new scanners at Leeds depot", "firmware"),
+        ("Are there any problems with heating?", "Replace broken heater in Leeds break room", "heater"),
     ];
 
-    private static readonly string[] Unanswerable = ["What is the CEO's salary?", "Which database password do we use?"];
+    // The last three share words with a source that does not have the answer, which invites a model to make one up.
+    private static readonly string[] Unanswerable =
+    [
+        "What is the CEO's salary?",
+        "Which database password do we use?",
+        "How many holidays do I have left?",
+        "What does a scanner cost?",
+        "Who approved the budget for the portal?",
+    ];
 
     private static readonly (string Title, string Expected)[] Duplicates =
     [
@@ -43,9 +54,18 @@ public sealed class AssistantQualityTests(ApiFactory factory, ITestOutputHelper 
         ("Add a dark theme to the portal", "Dark mode for the customer portal"),
         ("Stop bots hammering the tracking lookup", "Rate limit public tracking lookups"),
         ("Fix heating in the Leeds staff room", "Replace broken heater in Leeds break room"),
+        ("Try out new scanners at the Leeds warehouse", "Pilot new scanners at Leeds depot"),
+        ("Scanner pairing workshop for shift leaders", "Train shift leads on scanner pairing"),
     ];
 
-    private static readonly string[] Unrelated = ["Renew the office cleaning contract", "Upgrade payroll software licences"];
+    private static readonly string[] Unrelated =
+    [
+        "Renew the office cleaning contract",
+        "Upgrade payroll software licences",
+        "Hire a second warehouse manager",
+        "Negotiate new rates with carriers",
+        "Update the privacy policy on the website",
+    ];
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

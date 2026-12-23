@@ -39,8 +39,8 @@ leave the computer unless somebody decides so. Models are also slow, sometimes a
 
 - Answers can be wrong. The screen says so and links to the sources.
 - The automated tests use fake models. They show that the code works, not that the answers are good. That
-  depends on the model and on two distance limits, and has to be tested with the real model, see
-  [assistant.md](../assistant.md#what-has-been-tested).
+  depends on the model and on two distance limits. A test of its own checks it with a real model, see
+  [assistant.md](../assistant.md#what-has-been-tested) for the results.
 - Texts are stored twice, and the copy is a few seconds behind.
 - A model with another vector size needs a migration.
 

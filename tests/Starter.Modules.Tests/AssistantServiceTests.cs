@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Starter.Assistant;
@@ -11,16 +12,14 @@ public sealed class AssistantServiceTests : IDisposable
 {
     private readonly ScriptedIndex _index = new();
     private readonly ScriptedChat _chat = new();
-    private readonly AssistantService _service;
-
-    public AssistantServiceTests() =>
-        _service = new AssistantService(_index, _chat, Options.Create(new AiOptions()), NullLogger<AssistantService>.Instance);
 
     public void Dispose() => _chat.Dispose();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private Task<ProjectAnswerDto> AskAsync() => _service.AskAsync(Guid.NewGuid(), new AskProjectRequest("What is blocking the rollout?"), Ct);
+    private Task<ProjectAnswerDto> AskAsync(AiOptions? settings = null) =>
+        new AssistantService(_index, _chat, Options.Create(settings ?? new AiOptions()), NullLogger<AssistantService>.Instance)
+            .AskAsync(Guid.NewGuid(), new AskProjectRequest("What is blocking the rollout?"), Ct);
 
     [Fact]
     public async Task The_model_is_not_asked_when_nothing_relevant_is_found()
@@ -46,6 +45,7 @@ public sealed class AssistantServiceTests : IDisposable
 
     [Theory]
     [InlineData("NOT_FOUND")]
+    [InlineData("NOT_FOUND [1]")]
     [InlineData("Everything is on track.")]
     [InlineData("It is delayed [7].")]
     public async Task An_answer_without_a_valid_citation_is_not_shown(string reply)
@@ -104,7 +104,25 @@ public sealed class AssistantServiceTests : IDisposable
         _index.Hits = [Hit("Pilot scanners", "Fine")];
         _chat.Failure = new HttpRequestException("connection refused");
 
-        await Assert.ThrowsAsync<AssistantUnavailableException>(AskAsync);
+        await Assert.ThrowsAsync<AssistantUnavailableException>(() => AskAsync());
+    }
+
+    [Theory]
+    [InlineData(null, 0f)]
+    [InlineData("0.7", 0.7f)]
+    [InlineData("", null)]
+    public async Task Answers_are_steady_unless_the_temperature_is_changed_or_left_to_the_model(string? setting, float? expected)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(setting is null ? [] : new Dictionary<string, string?> { ["Ai:Temperature"] = setting })
+            .Build();
+        var settings = new AiOptions();
+        configuration.GetSection(AiOptions.SectionName).Bind(settings);
+        _index.Hits = [Hit("Pilot scanners", "Fine")];
+
+        await AskAsync(settings);
+
+        Assert.Equal(expected, _chat.LastOptions?.Temperature);
     }
 
     private static SearchHit Hit(string title, string text) =>

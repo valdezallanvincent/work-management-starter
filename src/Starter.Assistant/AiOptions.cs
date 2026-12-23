@@ -26,17 +26,21 @@ public sealed class AiOptions : IValidatableObject
 
     /// <summary>Cosine distance, 0 to 2, above which items are not similar. Depends on the embedding model.</summary>
     [Range(0.0, 2.0)]
-    public double SimilarMaxDistance { get; set; } = 0.3;
+    public double SimilarMaxDistance { get; set; } = 0.25;
 
     /// <summary>Cosine distance above which text is not relevant to a question. Depends on the embedding model.</summary>
     [Range(0.0, 2.0)]
-    public double AnswerMaxDistance { get; set; } = 0.5;
+    public double AnswerMaxDistance { get; set; } = 0.45;
 
     [Range(1, 20)]
     public int MaxSources { get; set; } = 6;
 
     [Range(50, 4000)]
     public int MaxAnswerTokens { get; set; } = 400;
+
+    /// <summary>How much the wording may vary. At 0 the answers are steady. Leave it empty for a model that refuses this setting.</summary>
+    [Range(0.0, 2.0)]
+    public float? Temperature { get; set; } = 0;
 
     [Range(typeof(TimeSpan), "00:00:01", "00:05:00")]
     public TimeSpan ChatTimeout { get; set; } = TimeSpan.FromSeconds(60);
