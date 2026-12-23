@@ -1,0 +1,47 @@
+# Runs the tests on a computer that has only Docker:
+#   docker compose -f docker-compose.tests.yml run --rm backend
+#   docker compose -f docker-compose.tests.yml run --rm client
+#
+# The first run downloads all packages. Later runs reuse them. To remove them:
+#   docker compose -f docker-compose.tests.yml down --volumes
+name: starter-tests
+
+services:
+  backend:
+    image: mcr.microsoft.com/dotnet/sdk:10.0
+    working_dir: /source
+    command: ["dotnet", "test", "--solution", "Starter.slnx", "--results-directory", "/artifacts/TestResults"]
+    environment:
+      DOTNET_NOLOGO: "true"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+      # Build output goes to a volume, so that it does not mix with that of an SDK on the computer itself.
+      ArtifactsPath: /artifacts
+      # The tests reach the database container through the computer, not through localhost.
+      TESTCONTAINERS_HOST_OVERRIDE: host.docker.internal
+      # Set this to test the AI features with a real model, see docs/assistant.md.
+      AI_TEST_ENDPOINT: ${AI_TEST_ENDPOINT:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - .:/source:ro
+      - artifacts:/artifacts
+      - nuget:/root/.nuget/packages
+      # The integration tests start SQL Server in a container of its own. This gives them control over
+      # Docker, so run only code you trust this way.
+      - /var/run/docker.sock:/var/run/docker.sock
+
+  client:
+    image: node:24-alpine
+    working_dir: /app
+    command: ["sh", "-c", "npm ci && npm test -- --watch=false"]
+    environment:
+      CI: "true"
+      NG_CLI_ANALYTICS: "false"
+    volumes:
+      - ./client:/app
+      - node-modules:/app/node_modules
+
+volumes:
+  artifacts:
+  nuget:
+  node-modules:

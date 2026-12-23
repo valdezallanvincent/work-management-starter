@@ -43,7 +43,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: backend-test-results
-          path: tests/**/TestResults/*.trx
+          path: TestResults/*.trx
           if-no-files-found: ignore
 
       - name: Check for vulnerable NuGet packages
@@ -57,7 +57,11 @@ jobs:
       - name: Check migrations are up to date
         run: |
           dotnet tool restore
-          dotnet ef migrations has-pending-model-changes --project src/Starter.Infrastructure --startup-project src/Starter.Api --no-build --configuration Release
+          for project in Starter.Infrastructure Starter.Notifications Starter.Assistant; do
+            dotnet ef migrations has-pending-model-changes --project src/$project --startup-project src/Starter.Api \
+              --context "$(case $project in *Infrastructure) echo StarterDbContext;; *) echo ${project#Starter.}DbContext;; esac)" \
+              --no-build --configuration Release
+          done
 
   frontend:
     name: Frontend build and tests
@@ -98,37 +102,89 @@ jobs:
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
 
-  docker:
-    name: Container images and Kubernetes
+  # Starts each version the way the README describes and checks it from the outside. AI answers come from a
+  # stand-in that is not a model, so this proves the connection and not the quality of the answers.
+  compose:
+    name: Docker Compose, both versions
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    needs: [backend, frontend]
+    env:
+      AI_ENABLED: "true"
+      AI_ENDPOINT: http://model-stand-in:8080/v1
+      COMPOSE_PROFILES: model-stand-in
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Create the local secrets
+        run: sh scripts/new-env.sh
+
+      - name: Normal version
+        run: |
+          docker compose up --build --detach
+          node scripts/smoke-test.mjs --ai on
+
+      - name: Normal version with AI off
+        env:
+          AI_ENABLED: "false"
+        run: |
+          docker compose up --detach
+          node scripts/smoke-test.mjs --ai off
+
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs --tail=60
+
+      - name: Microservices version
+        run: |
+          docker compose down --volumes
+          docker compose -f docker-compose.yml -f docker-compose.microservices.yml up --build --detach
+          node scripts/smoke-test.mjs --ai on
+
+      - name: Show service logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.yml -f docker-compose.microservices.yml logs --tail=60
+
+  # Deploys to a throwaway cluster, so the manifests are run and not only parsed.
+  kubernetes:
+    name: Kubernetes, both versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: [backend, frontend]
     steps:
       - uses: actions/checkout@v5
 
-      - name: Build API image
-        run: docker build --file src/Starter.Api/Dockerfile --tag starter-api:local .
+      - name: Build images
+        run: |
+          docker build --tag starter-api:local --file src/Dockerfile .
+          docker build --tag starter-notifications:local --file src/Dockerfile --target notifications .
+          docker build --tag starter-assistant:local --file src/Dockerfile --target assistant .
+          docker build --tag starter-web:local client
 
-      - name: Build web image
-        run: docker build --tag starter-web:local client
-
-      # Deploys the local overlay to a throwaway cluster, so the manifests are run and not only parsed.
-      - name: Deploy to a kind cluster
+      - name: Create a cluster
         run: |
           kind create cluster --wait 90s
-          kind load docker-image starter-api:local starter-web:local
-          cp k8s/overlays/local/secrets.env.example k8s/overlays/local/secrets.env
+          kind load docker-image starter-api:local starter-notifications:local starter-assistant:local starter-web:local
+          sh scripts/new-env.sh
+
+      - name: Normal version
+        run: |
           kubectl apply -k k8s/overlays/local
           kubectl -n starter rollout status statefulset/sqlserver --timeout=300s
-          kubectl -n starter rollout status deployment/api --timeout=180s
-          kubectl -n starter rollout status deployment/web --timeout=60s
-
-      - name: Check the deployed application
-        run: |
+          kubectl -n starter rollout status deployment --timeout=300s
           kubectl -n starter port-forward service/web 8080:80 &
-          curl --fail --silent --retry 10 --retry-connrefused --retry-delay 1 http://localhost:8080/health/ready
-          curl --fail --silent --show-error --output /dev/null http://localhost:8080/api/v1/auth/login \
-            --json '{"email":"dana.reyes@kestrel-logistics.test","password":"ChangeMe-Demo-Password"}'
+          node scripts/smoke-test.mjs --ai off
+          kill $!
+
+      # Replaces the normal version in place, as an upgrade would.
+      - name: Microservices version
+        run: |
+          kubectl apply -k k8s/overlays/local-microservices
+          kubectl -n starter rollout status statefulset/sqlserver --timeout=300s
+          kubectl -n starter rollout status deployment --timeout=300s
+          kubectl -n starter port-forward service/web 8080:80 &
+          node scripts/smoke-test.mjs --ai off
+          kill $!
 
       - name: Validate the production overlay
         run: kubectl apply -k k8s/overlays/production --dry-run=server
@@ -137,4 +193,6 @@ jobs:
         if: failure()
         run: |
           kubectl -n starter get pods,events
-          kubectl -n starter logs deployment/api --all-containers --tail=50
+          for app in api notifications assistant web; do
+            kubectl -n starter logs --selector app=$app --all-containers --tail=50 || true
+          done

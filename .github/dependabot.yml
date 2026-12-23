@@ -29,6 +29,6 @@ updates:
       interval: monthly
 
   - package-ecosystem: docker
-    directories: ["/src/Starter.Api", "/client"]
+    directories: ["/src", "/client"]
     schedule:
       interval: monthly
