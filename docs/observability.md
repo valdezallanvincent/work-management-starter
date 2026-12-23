@@ -4,18 +4,24 @@
 
 - Structured logs (JSON outside Development). Every error response carries a `traceId` that also
   appears in the logs.
-- `/health/live` and `/health/ready`, described in [architecture.md](architecture.md).
+- `/health/live` says that the process runs. `/health/ready` also checks what it depends on: its database,
+  Redis when it is used, and for the separate services the public key from the API. The AI model is not part
+  of it, because everything else works without one.
 
 ## Traces and metrics
 
 OpenTelemetry is off by default so the starter runs without a collector. Set
 `OpenTelemetry:Enabled` to `true` and point the standard `OTEL_EXPORTER_OTLP_ENDPOINT` variable at
-any OTLP receiver. The setup is in `src/Starter.Api/Configuration/TelemetrySetup.cs`.
+any OTLP receiver. The setup is in `src/Starter.ServiceDefaults/Telemetry.cs` and is the same for every
+process. In the microservices version, they report as `starter-api`, `starter-notifications` and
+`starter-assistant`.
 
 | Signal | Source |
 | --- | --- |
-| Traces | incoming requests, outgoing HTTP, SQL queries, message handling |
-| Metrics | ASP.NET Core, HTTP client, .NET runtime |
+| Traces | incoming requests, outgoing HTTP, SQL queries, message handling, calls to the AI model |
+| Metrics | ASP.NET Core, HTTP client, .NET runtime, AI calls (duration and number of tokens) |
+
+Traces of AI calls do not contain the question, the texts or the answer.
 
 To look at them locally, set `OTEL_ENABLED=true` in `.env` and start the .NET Aspire dashboard,
 which works on its own without the rest of Aspire:

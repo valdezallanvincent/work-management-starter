@@ -1,6 +1,6 @@
 # 0004. Build a modular monolith, not microservices
 
-Status: accepted
+Status: accepted, extended by [ADR 0010](0010-microservices-as-an-option.md)
 
 ## Context
 
@@ -30,14 +30,13 @@ where that brings a real benefit (notifications today).
 - Strong consistency where it matters: an assignment and its outbox message, or an archive and
   its cancellations, commit atomically.
 - One deployable artifact, one set of logs, simple local development.
-- Scaling is horizontal for the whole API. Notification processing can be moved to its own
-  worker process (switch the transport to Service Bus and host `ServiceBusConsumerService`
-  separately) without changing handler code.
-- Feature boundaries are conventions inside shared projects, not enforced by the compiler.
+- Scaling is horizontal for the whole API, except for the two modules that can run on their own.
+- Inside the core, feature boundaries are conventions, not enforced by the compiler.
   Architecture tests (for example with NetArchTest) could enforce them if the codebase grows.
+  Notifications and the assistant are projects of their own, so there the compiler does.
 
 ## When to revisit
 
 When separate teams need to release independently, or one feature's load or availability needs
 differ sharply from the others. The outbox events are the seam along which a service would be
-extracted.
+extracted. ADR 0010 did that for the two parts that already worked through events.

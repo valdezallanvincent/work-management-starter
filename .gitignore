@@ -29,5 +29,6 @@ appsettings.*.local.json
 .DS_Store
 Thumbs.db
 
-# Private study notes (see docs/README section in the main README)
+# Private study notes
 docs/interview-guide.md
+docs/REVIEWER.md

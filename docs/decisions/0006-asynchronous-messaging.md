@@ -16,7 +16,9 @@ announce an assignment that then rolls back.
 - The domain raises `WorkItemAssigned`. A `SaveChanges` interceptor writes it to an outbox table
   in the same transaction as the assignment.
 - A hosted dispatcher sends outbox rows to a transport: in-process handlers by default, or an
-  Azure Service Bus queue when configured.
+  Azure Service Bus topic when configured. (It was a queue until
+  [ADR 0010](0010-microservices-as-an-option.md): with a queue, only one of several receivers gets a
+  message.)
 - Consumers are idempotent: the handler's changes and a processed-message record commit together.
 
 ## How it improves this workflow
@@ -47,6 +49,6 @@ announce an assignment that then rolls back.
 - Notifications are eventually consistent: typically visible within the 2-second polling
   interval, longer during retries.
 - Delivery is at least once; every handler must tolerate duplicates.
-- Two extra tables need a retention policy.
+- The outbox and the lists of handled messages need a retention policy.
 - Polling adds a small constant load on the database. At higher volumes, waking the dispatcher
   immediately after a commit (or using CDC) reduces both latency and polling.

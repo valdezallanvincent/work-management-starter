@@ -42,7 +42,7 @@ sequenceDiagram
 
 | | Access token | Refresh token |
 | --- | --- | --- |
-| Format | JWT, HMAC-SHA256 | 256-bit random value, opaque |
+| Format | JWT, signed with ES256 | 256-bit random value, opaque |
 | Lifetime | 15 minutes | 7 days |
 | Stored by client | JavaScript memory (a signal) | HttpOnly cookie, invisible to script |
 | Stored by server | Not stored | SHA-256 hash only |
@@ -59,6 +59,33 @@ until it expires (at most 15 minutes), which is the usual cost of stateless acce
 
 **Session restore.** After a page reload the in-memory token is gone. The app calls the refresh
 endpoint once at startup (`provideAppInitializer`); a valid cookie restores the session silently.
+
+## Signing key
+
+Access tokens are signed with a private key and checked with the matching public key (ES256, an elliptic
+curve pair). The two do different jobs:
+
+- **The private key creates tokens.** Only the API has it, in `Jwt:PrivateKey`. Whoever has this key can
+  sign in as anyone, so keep it like a password.
+- **The public key only checks them.** The API publishes it at `/.well-known/jwks.json`, in the standard
+  format for this. Anyone may see it.
+
+With one shared key instead, every service that checks a token could also create one. That is why this
+matters once notifications and the assistant run as [services of their own](microservices.md): they
+download the public key from the address in `Jwt:KeysUrl` and never see the private one. A service without
+the key reports that it is not ready, so it receives no requests.
+
+`scripts/new-env` creates a key pair. To make one by hand:
+
+```bash
+openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -outform DER | openssl base64 -A
+```
+
+**Changing the key.** Replace the setting and restart the API. Each token names the key that signed it. A
+service that sees an unknown name downloads the keys again, so the services need no restart. The API knows
+one key at a time, so access tokens from before the change are refused. The client then uses its refresh
+token, and users notice nothing. The reasons for this choice are in
+[ADR 0011](decisions/0011-asymmetric-token-signing.md).
 
 ## Why this design and what it costs
 
@@ -123,12 +150,13 @@ small internal tool; per-project membership would be the next step for larger or
 ## Other protections
 
 - **Rate limiting**: login is limited per client IP (10 per minute by default); everything else
-  per user (or IP when anonymous). Rejections return `429` with `Retry-After`.
+  per user (or IP when anonymous). Questions to the assistant have their own limit of 10 per minute.
+  Rejections return `429` with `Retry-After`.
 - **Account enumeration**: login failures return the same response, and unknown emails are
   verified against a dummy hash so response times match those of real accounts.
 - **Input validation** on every request DTO; the page size is capped; sort columns are allow-listed.
-- **Secrets** come from user secrets or environment variables. `Jwt:SigningKey` is validated at
-  startup (minimum 32 characters), so the API refuses to start without one.
+- **Secrets** come from user secrets or environment variables. `Jwt:PrivateKey` is checked at startup, so
+  the API refuses to start without a usable key.
 - **Forwarded headers** are trusted only when `ReverseProxy:TrustForwardedHeaders` is set, so
   clients cannot spoof their IP to dodge per-IP limits.
 - **Headers**: `X-Content-Type-Options` and `Referrer-Policy` from the API; nginx adds CSP and

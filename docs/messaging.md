@@ -1,14 +1,19 @@
 # Messaging
 
-## The workflow
+## What it is for
 
-When a work item is assigned, the assignee gets an in-app notification. That notification is
-produced asynchronously:
+Two parts of the application react to changes that somebody else made:
 
-- The assignment request should not wait for, or fail because of, notification delivery.
-- A notification failure must never roll back the assignment.
-- The same event is the natural hook for email, Teams or webhook notifications later, without
-  touching the assignment code.
+| Module | Reacts to | By |
+| --- | --- | --- |
+| Notifications | a work item is assigned | telling the assignee |
+| Assistant (when AI is on) | work items, comments and names change | keeping its searchable copy current |
+
+Both work in the background, with messages:
+
+- The request that assigns work does not wait for the notification, and does not fail when it cannot be made.
+- A new reaction is a new handler. The code that assigns work does not change.
+- A module can move to a process of its own, see [microservices.md](microservices.md).
 
 ## Flow
 
@@ -18,128 +23,117 @@ sequenceDiagram
     participant DB as SQL Server
     participant P as OutboxProcessor
     participant T as Transport
-    participant C as MessageConsumer
-    participant H as WorkItemAssignedHandler
+    participant M as Module (subscriber)
 
-    S->>DB: BEGIN; UPDATE WorkItems; INSERT OutboxMessages; COMMIT
+    S->>DB: one transaction: UPDATE WorkItems + INSERT OutboxMessages
     loop every PollingInterval
-        P->>DB: SELECT TOP n ... WITH (UPDLOCK, READPAST) pending rows
-        P->>T: SendAsync(message)
+        P->>DB: claim pending rows (UPDLOCK, READPAST)
+        P->>DB: read the current data and build the message
         alt InProcess
-            T->>C: ConsumeAsync
+            P->>T: SendAsync
+            T->>M: call the handler
         else AzureServiceBus
-            T->>T: send to queue (MessageId = outbox id)
-            Note over T,C: ServiceBusConsumerService receives (peek-lock)
-            T->>C: ConsumeAsync
+            P->>T: publish to the topic
+            Note over T,M: each module receives from its own subscription
+            T->>M: call the handler
         end
-        C->>DB: already processed? (ProcessedMessages)
-        C->>H: HandleAsync (stages a Notification)
-        C->>DB: BEGIN; INSERT Notification; INSERT ProcessedMessage; COMMIT
-        P->>DB: mark outbox row processed / record failure
+        M->>DB: one transaction: what the handler did + ProcessedMessages
+        P->>DB: mark the row processed, or record the failure
     end
 ```
 
 ## The pieces
 
-**Domain event.** `WorkItem.AssignTo` raises `WorkItemAssigned`. The domain does not know about
-messaging.
+**Domain event.** `WorkItem.AssignTo` raises `WorkItemAssigned`. The domain does not know about messaging.
 
-**Transactional outbox** (`DomainEventOutboxInterceptor`). During `SaveChanges`, events on tracked
-entities are serialised into `OutboxMessages` rows in the same transaction as the business
-change. Either both are committed or neither is. This removes the dual-write problem: there is
-no moment where the assignment is saved but the message is lost, or a message is sent for an
-assignment that rolled back. Messages carry a versioned wire name (`work-item-assigned.v1`) and
-the request's trace id as the correlation id.
+**Outbox** (`DomainEventOutboxInterceptor`). While saving, events become rows in `OutboxMessages`, in the
+same transaction as the change itself. Either both are saved or neither is. Without this there would always
+be a moment in which the program can stop between saving the change and sending the message, or the other
+way around. The row holds the event: what happened, to which record and when.
 
-**Dispatcher** (`OutboxProcessor`, a hosted service). Polls for pending rows whose
-`NextAttemptAtUtc` has passed, claims them with `UPDLOCK, READPAST` so multiple API instances
-do not process the same batch, and hands each one to the configured transport.
+**Processor** (`OutboxProcessor`, runs in the background). It picks up waiting rows, builds the message and
+hands it to the transport. `UPDLOCK, READPAST` lets several API instances do this without taking the same
+rows.
 
-**Idempotent consumer** (`MessageConsumer`). Shared by both transports:
+**Message** (`Starter.Contracts`). It carries everything a receiver needs, because a separate service cannot
+look anything up in the API's tables. Texts are read at the moment of sending, so a retry never sends an old
+one. Its name has a version, such as `work-item-assigned.v1`, and is separate from the class name.
 
-1. If `(MessageId, Consumer)` is already in `ProcessedMessages`, skip.
-2. Run the handler. Handlers only stage changes on the scoped `DbContext`.
-3. Insert the `ProcessedMessages` row and save, so the side effect and the record that it
-   happened commit together.
-4. If two deliveries of the same message race past step 1, the primary key on
-   `ProcessedMessages` makes one of them fail with a unique violation; its transaction (including
-   its notification) rolls back and it is treated as a duplicate.
+**Subscriber** (`MessageSubscriber`). Each module registers the messages it wants, in one of two ways:
 
-At-least-once delivery plus this consumer gives an effectively-once side effect. The integration
-tests deliver the same message twice in sequence and four times concurrently and assert exactly one
-notification.
+| | `HandleOnce` | `HandleRepeatable` |
+| --- | --- | --- |
+| For | handlers that add something, like a notification | handlers that overwrite a copy |
+| A repeated message | is recognised and skipped | is handled again, with the same result |
+| How | the message id is saved in `ProcessedMessages`, in the same transaction as the handler's changes | nothing extra |
+
+If the same message arrives twice at the same moment, both copies pass the check, but only one can insert
+the id. The other fails on the primary key and its notification is rolled back. Delivery is therefore "at
+least once", and the effect happens once.
 
 ## Transports
 
 | | `InProcess` (default) | `AzureServiceBus` |
 | --- | --- | --- |
-| Infrastructure | none beyond SQL Server | Service Bus namespace (Standard tier or the local emulator) |
-| Where handlers run | the API process that dispatches | `ServiceBusConsumerService`, which could move to a separate worker |
-| Durability | SQL Server: the outbox table is the queue | outbox until sent, then the broker |
-| Retries | outbox `AttemptCount` with exponential backoff | broker redelivery (abandon) up to the queue's `MaxDeliveryCount` |
-| Dead letters | `DeadLetteredAtUtc` set on the outbox row | the queue's dead-letter subqueue, with reason and description |
-| Duplicates | idempotent consumer | broker duplicate detection on `MessageId`, plus the idempotent consumer |
+| Needs | nothing beyond SQL Server | a Service Bus topic, or the local emulator |
+| Handlers run in | the API | whichever process contains the module |
+| Waiting messages are in | the outbox table | the outbox until sent, then the topic |
+| A handler fails | the outbox tries again | the topic delivers it again |
+| Tries | `Messaging:MaxAttempts` (5), with growing pauses: 5 s, 10 s, 20 s, 40 s | `MaxDeliveryCount` of the subscription (5), with the same pauses |
+| Given up | `DeadLetteredAtUtc` is set on the row | the message moves to the dead-letter queue of the subscription |
 
-### Reliability guarantees and limitations
+With Service Bus there is one topic, `starter-events`, and one subscription per module. Each subscription
+has a filter with the names of the messages its module handles, so a module receives only those. A test
+checks that the filters in `docker/servicebus/Config.json` match the code.
 
-- **Nothing in this repository holds messages only in memory.** The local transport reads from
-  the SQL outbox, so a crash loses nothing that was committed. There is no in-memory queue whose
-  contents vanish on restart.
-- **Delivery is at least once in both modes.** A crash after a handler commits but before the
-  outbox row is marked processed causes a redelivery. Duplicate detection on Service Bus only
-  covers its configured window (5 minutes in the emulator config); the idempotent consumer covers
-  the rest.
-- **Ordering is not guaranteed** across retries or with concurrent consumers. The notification
-  handler does not depend on order. Workflows that do would need sessions on Service Bus or a
-  sequence check in the handler.
-- **InProcess shares the API's resources.** Slow handlers compete with requests. Moving handlers to
-  a separate worker process is the reason to switch to Service Bus.
-- **Poison messages** (unknown type, unreadable payload) are dead-lettered immediately in both
-  modes. Other failures are retried: up to `Messaging:MaxAttempts` with backoff from
-  `Messaging:RetryBaseDelay` (5s, 10s, 20s, ... capped at 64x) in InProcess mode, and up to
-  `MaxDeliveryCount` in Service Bus mode.
-- **Dead-lettered messages need a person.** Nothing replays them automatically. In InProcess
-  mode, clearing `DeadLetteredAtUtc` and resetting `NextAttemptAtUtc` requeues a row; in Service
-  Bus mode, use Service Bus Explorer or a resubmit script.
-- **History grows.** Processed outbox rows and `ProcessedMessages` are kept for diagnostics and
-  are not purged. A scheduled cleanup (for example, delete rows older than 30 days) is needed for
-  long-running systems. The inbox records must be kept at least as long as duplicates can arrive.
+### What you can rely on, and what not
+
+- **A saved change never loses its message.** Nothing waits only in memory.
+- **While Service Bus is away, messages wait in the outbox** for as long as it takes. This is not counted as
+  a failed try, because the message is not to blame.
+- **Messages can arrive twice.** The program can stop after sending a message and before writing that down.
+- **Messages can arrive in the wrong order.** Notifications do not care. For the assistant's copies, each
+  message carries the version of the record, and older ones are ignored.
+- **A message that cannot be read is given up at once**, because trying again would not help.
+- **Given-up messages need a person.** In the outbox, clear `DeadLetteredAtUtc` and set `NextAttemptAtUtc`
+  to try again. For Service Bus, use Service Bus Explorer. The assistant repairs itself with the next full
+  sync, see [assistant.md](assistant.md#keeping-the-copy-right).
+- **Old rows stay.** `OutboxMessages` and `ProcessedMessages` are never cleaned up. A system that runs for
+  years needs a job that deletes old rows. Keep processed ids at least as long as a repeat can arrive.
+- **In the default setup, handlers share the API's process.** A handler that needs a lot of processor time
+  competes with requests.
 
 ## Running with Service Bus locally
 
-The [Azure Service Bus emulator](https://learn.microsoft.com/azure/service-bus-messaging/overview-emulator)
-runs in Docker and needs no Azure subscription. The queue is defined in
-`docker/servicebus/Config.json` (`MaxDeliveryCount` 5, duplicate detection on).
-
-In `.env`:
+The microservices version does this by itself. To use Service Bus with the single process, set these two in
+`.env`:
 
 ```
 MESSAGING_TRANSPORT=AzureServiceBus
 SERVICEBUS_CONNECTION_STRING=Endpoint=sb://servicebus;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;
 ```
 
-Then:
-
 ```bash
 docker compose --profile servicebus up --build
 ```
 
-The emulator's connection string uses a fixed, publicly documented development key; it is not a
-secret. A real namespace's connection string belongs in Key Vault or user secrets, and in Azure
-a managed identity is preferable to a connection string.
+The emulator needs about half a minute to start. Until then the API logs connection errors, and messages wait
+in the outbox.
 
-During development the Service Bus path was checked against the emulator: an assignment
-produced a notification through the queue, and a message with an unknown type was moved to the
-dead-letter subqueue with reason `PoisonMessage`. That check was manual; the automated tests
-cover the InProcess path, which shares the consumer pipeline.
+[Microsoft's emulator](https://learn.microsoft.com/azure/service-bus-messaging/overview-emulator) needs no
+Azure account. The key in its connection string is the same for everyone and published, so it is not a
+secret. The connection string of a real namespace is one and belongs in Key Vault. In Azure, a managed
+identity is better than a connection string.
 
-## Adding a new message
+## Adding a message
 
-1. Define the event in the domain and raise it from the entity method that causes it.
-2. Register a wire name: `registry.Register<MyEvent>("my-event.v1")` in `DependencyInjection.cs`.
-   Saving an unregistered event fails loudly rather than losing it.
-3. Implement `IMessageHandler<MyEvent>` in the Application layer and register it as scoped.
-   Stage changes only; do not call `SaveChanges` in the handler.
-4. Make the handler safe to run twice anyway when it calls external systems (emails, HTTP).
-   The inbox makes database side effects exactly-once, but it cannot un-send an email if the
-   final commit fails.
+1. Raise a domain event from the entity method that causes it, and give it a name in `OutboxEvents`. Saving
+   an event without a name fails, so none can be forgotten.
+2. Add the message to `Starter.Contracts`, with everything a receiver needs.
+3. Build it in `MessageFactory`.
+4. Write an `IMessageHandler<T>` in the module and register it with `HandleOnce` or `HandleRepeatable`. A
+   handler only prepares changes. The subscriber saves them.
+5. Add the name to the module's subscription in `docker/servicebus/Config.json`. The test fails without it.
+
+A handler that calls another system, for example to send an email, must be safe to run twice by itself. The
+database can roll back a notification but cannot unsend an email.

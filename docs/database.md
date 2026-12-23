@@ -1,31 +1,53 @@
 # Database
 
-SQL Server through EF Core 10. The schema is defined with Fluent API configurations in
-`src/Starter.Infrastructure/Persistence/Configurations` and evolved with migrations.
+SQL Server 2025 through EF Core 10. It has to be that version or Azure SQL, because the assistant stores
+its vectors in a column type that older versions do not have. The other tables would work on older versions.
 
-## Schema
+Each part of the application owns its tables, with its own `DbContext` and migrations:
+
+| Part | Schema | `DbContext` | Migrations |
+| --- | --- | --- | --- |
+| Core | `dbo` | `StarterDbContext` | `src/Starter.Infrastructure/Persistence/Migrations` |
+| Notifications | `notifications` | `NotificationsDbContext` | `src/Starter.Notifications/Migrations` |
+| Assistant | `assistant` | `AssistantDbContext` | `src/Starter.Assistant/Content/Migrations` |
+
+By default all three are in one database. In the [microservices version](microservices.md) each has its own.
+The code is the same: no part reads the tables of another, and there are no foreign keys between them. The
+assistant's tables are only created when AI is on.
+
+## Core schema
 
 ```mermaid
 erDiagram
     Users ||--o{ Projects : owns
     Users ||--o{ RefreshTokens : has
-    Users ||--o{ Notifications : receives
     Projects ||--o{ WorkItems : contains
     Users ||--o{ WorkItems : "reports / is assigned"
     WorkItems ||--o{ WorkItemComments : has
     Users ||--o{ WorkItemComments : writes
 
-    Users { guid Id PK; string Email UK; string Role; bool IsActive; int FailedLoginCount }
+    Users { guid Id PK; string Email UK; string Role; bool IsActive; int FailedLoginCount; rowversion RowVersion }
     Projects { guid Id PK; string Key UK; string Status; guid OwnerId FK; rowversion RowVersion }
     WorkItems { guid Id PK; guid ProjectId FK; int Status; int Priority; guid AssigneeId FK; date DueDate; rowversion RowVersion }
-    WorkItemComments { guid Id PK; guid WorkItemId FK; guid AuthorId FK; string Body }
+    WorkItemComments { guid Id PK; guid WorkItemId FK; guid AuthorId FK; string Body; rowversion RowVersion }
     RefreshTokens { guid Id PK; string TokenHash UK; guid FamilyId; datetimeoffset RevokedAtUtc }
-    Notifications { guid Id PK; guid RecipientId FK; string Message; datetimeoffset ReadAtUtc }
     OutboxMessages { guid Id PK; string Type; string Payload; int AttemptCount; datetimeoffset ProcessedAtUtc }
-    ProcessedMessages { guid MessageId PK; string Consumer PK }
+    ContentSyncs { int Number PK; datetimeoffset StartedAtUtc }
 ```
 
 Auditable tables also carry `CreatedAtUtc`, `CreatedById`, `ModifiedAtUtc` and `ModifiedById`.
+
+## Tables of the modules
+
+| Table | Holds |
+| --- | --- |
+| `notifications.Notifications` | One row per notification. `RecipientId` is a user id without a foreign key |
+| `notifications.ProcessedMessages` | Ids of handled messages, so that a repeated one is skipped |
+| `assistant.WorkItems`, `assistant.People` | Copies of the fields that answers need |
+| `assistant.Documents` | One text (a description or a comment) with its vector in a `vector(768)` column |
+| `assistant.CompletedSyncs` | Which full syncs have finished |
+
+How the copies are kept right is described in [assistant.md](assistant.md#keeping-the-copy-right).
 
 ## Decisions
 
@@ -46,7 +68,7 @@ text would put Medium above High. This was caught by an end-to-end check and is 
 an integration test.
 
 **Delete behaviour.** Cascades only where the child has no meaning without the parent (comments
-of a work item, a user's tokens and notifications). Everything that would destroy business
+of a work item, a user's tokens). Everything that would destroy business
 history is `Restrict`; projects are archived, not deleted.
 
 **Concurrency.** `Projects` and `WorkItems` have a `rowversion` column configured with
@@ -63,6 +85,9 @@ The second check is what closes the race; the first just gives a clearer error e
 covered by integration tests. `RefreshTokens` uses `RevokedAtUtc` as a concurrency token instead,
 because revocation is the only update a token row ever receives.
 
+`Users` and `WorkItemComments` have a `rowversion` as well, but it is not compared when saving. It only
+tells the assistant which of two messages about the same record is newer.
+
 ## Indexes
 
 | Index | Serves |
@@ -76,8 +101,11 @@ because revocation is the only update a token row ever receives.
 | `WorkItemComments(WorkItemId, CreatedAtUtc)` | Comment thread in order |
 | `RefreshTokens(TokenHash)` unique, `(UserId, FamilyId)` | Refresh lookup and family revocation |
 | `OutboxMessages(NextAttemptAtUtc, OccurredAtUtc)` filtered to pending rows | Dispatcher polling; stays small as history grows |
+| `notifications.Notifications(RecipientId, CreatedAtUtc)` | Someone's newest notifications |
+| `assistant.WorkItems(ProjectId)`, `assistant.Documents(WorkItemId)` | Finding the texts of one project before comparing vectors |
 
-Every foreign key column is indexed (SQL Server does not do this automatically).
+Every foreign key column is indexed (SQL Server does not do this automatically). There is no index on the
+vectors: the search compares all texts of one project, which is exact and fast enough for thousands of them.
 
 ## Query practices
 
@@ -119,5 +147,8 @@ the operation reloads fresh data.
 - Development and Docker Compose apply migrations on startup (`Database:ApplyMigrationsOnStartup`).
   EF Core 10 takes a database lock while migrating, so concurrent starts are safe, but production
   should still migrate from the deployment pipeline, before new instances start.
-- CI fails if the model has changes without a migration (`dotnet ef migrations has-pending-model-changes`).
+- The modules are migrated first and the core last, because one core migration moves existing notifications
+  into the table of their module.
+- CI fails if one of the three models has changes without a migration
+  (`dotnet ef migrations has-pending-model-changes`).
 - Demo data is seeded only when the environment is Development and the database has no users.

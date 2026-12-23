@@ -2,47 +2,74 @@
 
 ## Shape of the system
 
-One deployable API process, one static web front end, SQL Server as the system of record, and
-Redis and Service Bus as optional supporting services. The API is a modular monolith: feature
-folders inside layered projects, not separately deployed services (see
-[ADR 0004](decisions/0004-modular-monolith.md)).
+One API process, one static web front end, SQL Server as the system of record, and Redis, Service
+Bus and an AI model as optional supporting services. The API is a modular monolith: a layered core
+and two modules that only receive messages from it. The modules can also run as services of their
+own, without changes to the code, see [microservices.md](microservices.md).
 
 ```mermaid
 flowchart TB
-    subgraph Client
-        SPA["Angular SPA (nginx in Docker)"]
-    end
-    subgraph API["ASP.NET Core API"]
-        Controllers --> Services["Application services"]
-        Services --> Repos["Repositories (EF Core)"]
-        Services --> Cache["IAppCache"]
-        Repos --> Outbox[("Outbox table")]
-        Processor["OutboxProcessor (hosted service)"] --> Outbox
-        Processor --> Transport{"Transport"}
-        Transport -->|InProcess| Consumer["MessageConsumer"]
-        Transport -->|AzureServiceBus| Queue[["Service Bus queue"]]
-        Queue --> SBConsumer["ServiceBusConsumerService"] --> Consumer
-        Consumer --> Handlers["IMessageHandler&lt;T&gt;"]
+    SPA["Angular SPA (nginx in Docker)"]
+    subgraph API["Starter.Api process"]
+        subgraph Core["Core"]
+            Controllers --> Services["Application services"]
+            Services --> Repos["Repositories (EF Core)"]
+            Services --> Cache["IAppCache"]
+            Repos --> Outbox[("Outbox table")]
+            Processor["OutboxProcessor (background)"] --> Outbox
+        end
+        Transport{"Transport"}
+        subgraph Modules["Modules"]
+            Notifications
+            Assistant["Assistant (optional)"]
+        end
+        Processor --> Transport
+        Transport --> Notifications
+        Transport --> Assistant
     end
     SPA -->|"same-origin /api"| Controllers
-    Repos --> SQL[("SQL Server")]
+    SPA -->|"same-origin /api"| Modules
+    Core --> SQL[("SQL Server")]
+    Modules --> SQL
     Cache --> Redis[("Redis")]
+    Assistant -.-> Model["AI model"]
 ```
 
-## Layers
+The transport is a method call by default and a Service Bus topic when configured, see
+[messaging.md](messaging.md).
+
+## The core and its layers
+
+Projects, work items, comments, users and sign-in share data and rules, so they are one core. It is
+layered:
 
 | Project | Responsibility | May reference |
 | --- | --- | --- |
 | `Starter.Domain` | Entities, value objects, domain events, business rules, `DomainException` | nothing |
 | `Starter.Application` | Use-case services, DTOs and validation attributes, resource authorization, interfaces for persistence, caching, hashing and token issuing | Domain, `Microsoft.Extensions.*.Abstractions` |
-| `Starter.Infrastructure` | EF Core `DbContext`, configurations, migrations, repositories, unit of work, caches, outbox, Service Bus, JWT issuing, password hashing | Application |
-| `Starter.Api` | HTTP surface: controllers, authentication and policies, exception handling, rate limiting, versioning, OpenAPI, composition root | Infrastructure |
+| `Starter.Infrastructure` | EF Core `DbContext`, configurations, migrations, repositories, unit of work, caches, outbox, JWT issuing, password hashing | Application, Contracts, Messaging |
+| `Starter.Api` | HTTP surface: controllers, authentication and policies, versioning, OpenAPI, composition root | Infrastructure, ServiceDefaults, the modules |
 
 The rule that matters is the direction: nothing inward knows about anything outward. Domain
 entities do not reference EF Core attributes; mapping lives in `Infrastructure/Persistence/Configurations`.
 Application never sees `DbContext`, `HttpContext` or Redis types.
 
 Why this layering and where it costs more than it gives: [ADR 0001](decisions/0001-clean-architecture.md).
+
+## The modules
+
+| Project | Responsibility | May reference |
+| --- | --- | --- |
+| `Starter.Contracts` | The messages between the core and the modules, as plain records | nothing |
+| `Starter.Messaging` | Sending and receiving messages: in process or over Service Bus | Contracts |
+| `Starter.ServiceDefaults` | What every process needs: checking tokens, error responses, rate limits, health checks, telemetry | nothing |
+| `Starter.Notifications` | In-app notifications: tables, message handler, endpoints | the three above |
+| `Starter.Assistant` | Optional AI features: tables, message handlers, background worker, endpoints | the three above |
+| `Starter.Notifications.Service`, `Starter.Assistant.Service` | A few lines each that run one module as its own process | that module |
+
+A module does not reference the core or the other module, and the compiler enforces that. It gets its data
+from messages only, and keeps it in its own tables. The modules are not layered inside: the larger one is
+about a thousand lines, and folders are enough for that.
 
 ## A request from start to finish
 
@@ -56,7 +83,7 @@ sequenceDiagram
     participant D as WorkItem (domain)
     participant U as UnitOfWork / DbContext
     participant O as OutboxProcessor
-    participant H as WorkItemAssignedHandler
+    participant H as Notifications module
 
     UI->>C: PUT assignee { assigneeId, rowVersion }
     Note over C: [ApiController] validates the body (400 on failure)
@@ -69,11 +96,12 @@ sequenceDiagram
     U-->>S: one transaction: UPDATE WorkItems + INSERT OutboxMessages
     S-->>UI: 200 WorkItemDetailsDto (with permissions for this user)
     O->>U: claim pending rows (UPDLOCK, READPAST)
-    O->>H: dispatch via transport
-    H->>U: INSERT Notification + INSERT ProcessedMessage (one transaction)
+    O->>H: work-item-assigned.v1, through the transport
+    H->>H: INSERT Notifications + INSERT ProcessedMessages (one transaction, its own DbContext)
 ```
 
-Failures map to RFC 9457 problem details in `ApiExceptionHandler`:
+Failures map to RFC 9457 problem details in `ApiExceptionHandler`. The core and each module contribute
+their own exceptions to it (`IExceptionMapper`):
 
 | Exception | Status | Example `code` |
 | --- | --- | --- |
@@ -84,6 +112,8 @@ Failures map to RFC 9457 problem details in `ApiExceptionHandler`:
 | `ConflictException` | 409 | `project.key_taken` |
 | `ConcurrencyConflictException` | 409 | `concurrency_conflict` |
 | `DomainException` | 422 | `work_item.invalid_status_transition` |
+| Too many requests | 429 | `rate_limited` |
+| AI model not available | 503 | `ai_unavailable` |
 | anything else | 500 | `internal_error`, details only in logs |
 
 Every response includes `traceId`, which also appears in the structured logs.
@@ -120,11 +150,11 @@ re-implements the rules. Details in [authentication.md](authentication.md).
 
 | Lifetime | Services | Reason |
 | --- | --- | --- |
-| Singleton | `TimeProvider`, `IAppCache`, `IPasswordHasher`, `IAccessTokenIssuer`, `MessageTypeRegistry`, `MessageConsumer`, `ServiceBusClient` and sender | Stateless or thread-safe and expensive to create |
-| Scoped | `StarterDbContext`, repositories, `IUnitOfWork`, application services, `ICurrentUser`, EF interceptors | One unit of work per request; `DbContext` is not thread-safe |
-| Hosted | `OutboxProcessor`, `ServiceBusConsumerService` | Long-running background loops |
+| Singleton | `TimeProvider`, `IAppCache`, `IPasswordHasher`, `IAccessTokenIssuer`, message transport and subscribers, `ServiceBusClient` and sender, the AI clients | Stateless or thread-safe and expensive to create |
+| Scoped | the three `DbContext` classes, repositories, `IUnitOfWork`, application services, message handlers, `ICurrentUser`, EF interceptors | One unit of work per request or message; a `DbContext` is not thread-safe |
+| Hosted | `OutboxProcessor`, `ContentSyncService`, `ServiceBusConsumerService`, `EmbeddingWorker` | Background work |
 
-Singletons that need scoped services (`OutboxProcessor`, `MessageConsumer`) create a scope per
+Singletons that need scoped services (`OutboxProcessor`, `MessageSubscriber`) create a scope per
 batch or message through `IServiceScopeFactory`. Injecting the `DbContext` directly into them
 would be a captive dependency: one context shared across threads for the life of the process.
 
@@ -137,7 +167,8 @@ token expiry and back-off logic testable with `FakeTimeProvider`.
 client/src/app/
   core/            singletons: AuthService, interceptor, guards, lookup and inbox services
   shared/          presentational components, pipe, directive, API models, load-state helpers
-  features/        authentication, dashboard, projects, work-items, profile, users (lazy routes)
+  features/        authentication, dashboard, projects, work-items, profile, users (lazy routes),
+                   assistant (two components on the project and work item screens)
   layout/          application shell: sidebar, toolbar, notifications and user menus
 ```
 
@@ -157,11 +188,12 @@ Not deployed by this repository, but the pieces map directly:
 
 | Container or setting | Azure service |
 | --- | --- |
-| API image | Azure Container Apps or App Service for Containers |
+| API image, and the two service images if you use them | Azure Container Apps or App Service for Containers |
 | Web image (nginx) | Same, or Azure Static Web Apps with `/api` routed to the API |
-| SQL Server | Azure SQL Database (apply migrations from the pipeline with a bundle or idempotent script) |
+| SQL Server | Azure SQL Database, which also has the vector type (apply migrations from the pipeline with a bundle or idempotent script) |
 | Redis | Azure Cache for Redis |
-| Service Bus emulator | Azure Service Bus Standard (needed for duplicate detection and dead-lettering) |
+| Service Bus emulator | Azure Service Bus Standard (the Basic tier has no topics) |
+| Ollama | Any server with an OpenAI-compatible API, see [assistant.md](assistant.md) |
 | User secrets and `.env` | Key Vault references in app settings; managed identity where supported |
 | `/health/live` and `/health/ready` | Container Apps liveness and readiness probes |
 
@@ -174,7 +206,9 @@ these caveats, all of which are handled or documented:
 
 - **Cache**: switch `Caching:Provider` to `Redis` so invalidation reaches every instance.
 - **Outbox**: rows are claimed with `UPDLOCK, READPAST`, so several dispatchers do not pick the
-  same batch; the idempotent consumer covers anything that slips through.
+  same batch; the subscribers recognise anything that arrives twice.
+- **Assistant**: several instances may make the same vector twice. That wastes model time but does no
+  harm, because the results are equal.
 - **Rate limiting**: counters are per instance. Use a gateway (Azure Front Door, API Management)
   or a Redis-backed limiter for global limits.
 - **Migrations**: run before new instances serve traffic, with the pipeline or the image's `--migrate`

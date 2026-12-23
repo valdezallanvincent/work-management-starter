@@ -11,9 +11,12 @@ it obvious where a rule lives, and the rules should be testable without a databa
 
 ## Decision
 
-Four projects with dependencies pointing inwards: Domain, Application, Infrastructure, Api.
+The core has four projects with dependencies pointing inwards: Domain, Application, Infrastructure, Api.
 The compiler enforces the direction through project references. Domain has no package
 references at all. Application references only Microsoft.Extensions abstractions.
+
+The two modules from [ADR 0010](0010-microservices-as-an-option.md) are not layered. They have few rules
+of their own, so one project with folders is enough for each.
 
 ## Alternatives considered
 
@@ -29,9 +32,8 @@ references at all. Application references only Microsoft.Extensions abstractions
 
 ## Consequences
 
-- Domain rules are tested with plain unit tests (55 tests, under a second).
-- Swapping Redis for memory, or Service Bus for the in-process dispatcher, touches only
-  Infrastructure and configuration.
+- Domain rules are tested with plain unit tests that finish in about a second.
+- Swapping Redis for memory, or Service Bus for the in-process transport, needs only configuration.
 - More files and more indirection than a single project: a new feature touches up to four
   projects. Features are still grouped by folder inside each project to keep related code together.
 - Application interfaces must not leak infrastructure types. Repositories return DTOs for read
