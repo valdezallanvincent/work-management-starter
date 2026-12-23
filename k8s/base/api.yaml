@@ -14,6 +14,8 @@ spec:
       labels: { app: api }
     spec:
       automountServiceAccountToken: false
+      # 20 seconds of waiting, see preStop, and then up to 30 for requests that are still running.
+      terminationGracePeriodSeconds: 60
       securityContext:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
@@ -57,9 +59,10 @@ spec:
             periodSeconds: 10
             timeoutSeconds: 5
           lifecycle:
-            # Gives the Service time to stop routing here before the process begins shutting down.
+            # Gives the cluster time to stop sending requests here before the process begins shutting down.
+            # That is usually quick, but took up to 18 seconds on a laptop that was busy starting other pods.
             preStop:
-              sleep: { seconds: 5 }
+              sleep: { seconds: 20 }
       volumes:
         - name: tmp
           emptyDir: {}

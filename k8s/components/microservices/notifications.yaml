@@ -15,6 +15,7 @@ spec:
       labels: { app: notifications }
     spec:
       automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
       securityContext:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
@@ -57,7 +58,7 @@ spec:
             timeoutSeconds: 5
           lifecycle:
             preStop:
-              sleep: { seconds: 5 }
+              sleep: { seconds: 20 }
       volumes:
         - name: tmp
           emptyDir: {}

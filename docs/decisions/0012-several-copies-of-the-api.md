@@ -5,9 +5,9 @@ Status: accepted, extends [ADR 0005](0005-distributed-caching.md)
 ## Context
 
 One copy of the API is enough for an application of this size. A second one keeps it running when the first
-one stops or is updated. Kubernetes already started two, but nobody had looked closely at what happens then.
-Some things were counted or done once per copy: the rate limits, sending all content to the assistant, and
-preparing an empty database, where copies that started together got in each other's way.
+one stops or is updated. The Kubernetes manifests already asked for two, but nobody had looked closely at what
+happens then. Some things were counted or done once per copy: the rate limits, sending all content to the
+assistant, and preparing an empty database, where copies that started together got in each other's way.
 
 ## Decision
 
@@ -39,7 +39,7 @@ preparing an empty database, where copies that started together got in each othe
 - Every request makes one more call to Redis.
 - Limits are counted per minute from a client's first request. Around the end of a minute, up to twice as many
   requests can come close together.
-- nginx runs once in Docker Compose. Kubernetes runs it twice.
+- nginx runs once in Docker Compose. The production setup for Kubernetes runs it twice.
 
 ## When to revisit
 

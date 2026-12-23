@@ -192,6 +192,8 @@ jobs:
           kubectl apply -k k8s/overlays/local-microservices
           kubectl -n starter rollout status statefulset/sqlserver --timeout=300s
           kubectl -n starter rollout status deployment --timeout=300s
+          # Until the old API is gone, it still handles some of the events itself.
+          while kubectl -n starter get pods | grep Terminating; do sleep 3; done
           kubectl -n starter port-forward service/web 8080:80 &
           node scripts/smoke-test.mjs --ai off
           kill $!

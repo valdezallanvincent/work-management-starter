@@ -104,8 +104,8 @@ On one laptop, with three copies and a constant load of requests:
 
 ### What it does not do
 
-- **nginx itself runs once** in Docker Compose. When it stops, everything is away. In Kubernetes there are two
-  of it, and the cluster spreads the requests, see [kubernetes.md](kubernetes.md).
+- **nginx itself runs once** in Docker Compose. When it stops, everything is away. The production setup for
+  Kubernetes runs it twice, and the cluster spreads the requests, see [kubernetes.md](kubernetes.md).
 - **An update still interrupts the service** in Docker Compose, for a few seconds, because it replaces all
   copies at once. Kubernetes replaces them one after the other.
 - **The database is still one.** More copies help when the API is the slow part, not when the database is.

@@ -120,8 +120,11 @@ kubectl -n starter set env deployment/api deployment/assistant Ai__Enabled=true
 ```
 
 You can apply this over the running normal version. SQL Server restarts once, so the application is away
-for about half a minute. The way back is to delete the namespace and apply `k8s/overlays/local`, because
-`kubectl apply` does not remove what the other overlay no longer contains.
+for about half a minute. Then wait until `kubectl -n starter get pods` no longer shows a pod as `Terminating`.
+Until the old API is gone, it still handles some of the events itself, and the new service never hears of them.
+
+The way back is to delete the namespace and apply `k8s/overlays/local`, because `kubectl apply` does not
+remove what the other overlay no longer contains.
 
 ## Production overlay
 
@@ -154,6 +157,13 @@ login must be restricted, remove the init container and run the same command as 
 New pods get requests as soon as they are ready, and pods are replaced one after the other. That is more than
 Docker Compose can do, see [api.md](api.md#several-copies-behind-a-load-balancer).
 
+**A pod that has to stop goes on working for 20 seconds.** Kubernetes tells the pod to stop and changes its
+routing at the same time, and a busy cluster can be late with the second. Requests then go to a pod that is
+already gone. With a wait of 5 seconds, restarting all three services at once under load lost 7 of 3,731
+requests. On that busy laptop, the slowest routing change took about 18 seconds. In a test that held the
+routing back for 13 seconds, 5 seconds of waiting lost 5 to 17 of about 22,000 requests, and 20 seconds lost
+none. The price is that an update takes a little longer.
+
 **The proxy count matters.** The API reads client IPs from `X-Forwarded-For` for its login limit.
 Compose and port-forwarding have one proxy (nginx); an Ingress adds a second.
 `ReverseProxy:ForwardLimit` must match, otherwise every user appears to come from the ingress and
@@ -182,3 +192,7 @@ without templating. Helm would make sense for distributing the application to ot
 ## Limits
 
 - The local SQL Server and Redis are single pods. They are for development only.
+- Docker Desktop's network plugin checks every new connection against the policies, and may use a tenth of one
+  CPU for it. Under load, opening a connection took up to half a second instead of a few milliseconds. nginx gives
+  up after two seconds. That is the likely reason for one failed sign-in in our tests, next to about 22,000
+  requests that worked while the services were being replaced.

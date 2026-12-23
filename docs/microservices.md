@@ -120,11 +120,17 @@ docker compose -f docker-compose.yml -f docker-compose.microservices.yml up --bu
 This was tested with the smoke test and a real AI model. How it works is described in
 [api.md](api.md#several-copies-behind-a-load-balancer).
 
+The local Service Bus emulator accepts ten connections at a time. While Kubernetes replaces two copies of every
+service, old and new ones together can need more. The services then log `ConnectionsQuotaExceeded` and try again.
+In a test under load nothing was lost that way: all 5,434 comments arrived at the assistant. The real Service Bus
+allows far more connections.
+
 ## Things to know
 
 - All three databases are on one SQL Server here, to save memory. Nothing depends on that: each service only
   has its own connection string.
-- Existing notifications stay in the API's database when you switch a real installation over. If there are
+- Existing notifications stay in the API's database when you switch a real installation over. So do those from
+  events that the old API handles while it is still running. Stop it first if none may be missing. If there are
   any from before the modules were split, the migration stops with a message instead of deleting them.
 - The local setup uses Microsoft's Service Bus emulator, which is meant for development only. In Azure, use
   a Service Bus namespace in the Standard tier, with the topic and subscriptions from
