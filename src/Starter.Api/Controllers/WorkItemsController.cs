@@ -14,13 +14,11 @@ public sealed class WorkItemsController(IWorkItemService workItemService, IComme
         workItemService.SearchAsync(query, cancellationToken);
 
     [HttpGet("{id:guid}")]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
     public Task<WorkItemDetailsDto> Get(Guid id, CancellationToken cancellationToken) =>
         workItemService.GetAsync(id, cancellationToken);
 
     [HttpPost]
     [ProducesResponseType<WorkItemDetailsDto>(StatusCodes.Status201Created)]
-    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<WorkItemDetailsDto>> Create(CreateWorkItemRequest request, CancellationToken cancellationToken)
     {
         var workItem = await workItemService.CreateAsync(request, cancellationToken);
@@ -28,8 +26,6 @@ public sealed class WorkItemsController(IWorkItemService workItemService, IComme
     }
 
     [HttpPut("{id:guid}")]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public Task<WorkItemDetailsDto> Update(Guid id, UpdateWorkItemRequest request, CancellationToken cancellationToken) =>
         workItemService.UpdateAsync(id, request, cancellationToken);
 
@@ -38,12 +34,10 @@ public sealed class WorkItemsController(IWorkItemService workItemService, IComme
         workItemService.ChangePriorityAsync(id, request, cancellationToken);
 
     [HttpPut("{id:guid}/assignee")]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public Task<WorkItemDetailsDto> Assign(Guid id, AssignWorkItemRequest request, CancellationToken cancellationToken) =>
         workItemService.AssignAsync(id, request, cancellationToken);
 
     [HttpPut("{id:guid}/status")]
-    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public Task<WorkItemDetailsDto> ChangeStatus(Guid id, ChangeWorkItemStatusRequest request, CancellationToken cancellationToken) =>
         workItemService.ChangeStatusAsync(id, request, cancellationToken);
 

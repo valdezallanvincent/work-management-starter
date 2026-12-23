@@ -139,13 +139,16 @@ public sealed class WorkItemsApiTests(ApiFactory factory)
         Assert.Equal("charlie", Assert.Single(search.Items).Title);
     }
 
-    [Fact]
-    public async Task Page_size_is_capped()
+    [Theory]
+    [InlineData("pageSize", 101)]
+    [InlineData("page", int.MaxValue)]
+    public async Task Page_and_page_size_are_capped(string parameter, int value)
     {
         using var client = await factory.SignInAsync(await factory.CreateUserAsync(UserRole.Member));
 
-        var response = await client.GetAsync("/api/v1/work-items?pageSize=5000", Ct);
+        var response = await client.GetAsync($"/api/v1/work-items?{parameter}={value}", Ct);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal([parameter], (await response.ReadAsync<ProblemResponse>()).Errors!.Keys);
     }
 }

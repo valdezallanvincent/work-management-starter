@@ -15,7 +15,10 @@ public abstract record PageQuery
 {
     public const int MaxPageSize = 100;
 
-    [Range(1, int.MaxValue)]
+    /// <summary>More than any list needs, and small enough that <see cref="Skip"/> cannot overflow.</summary>
+    public const int MaxPage = 1_000_000;
+
+    [Range(1, MaxPage)]
     public int Page { get; init; } = 1;
 
     [Range(1, MaxPageSize)]

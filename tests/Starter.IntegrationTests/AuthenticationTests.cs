@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Starter.Domain.Users;
 
@@ -82,8 +84,10 @@ public sealed class AuthenticationTests(ApiFactory factory)
         Assert.All(tokens, t => Assert.True(t.IsRevoked));
         Assert.Contains(tokens, t => t.RevocationReason == "reuse_detected");
 
-        // The legitimate client's current cookie is now revoked as well.
-        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsync("/api/v1/auth/refresh", null, Ct)).StatusCode);
+        // The legitimate client's current cookie is now revoked as well, and the browser is told to remove it.
+        var refused = await client.PostAsync("/api/v1/auth/refresh", null, Ct);
+        Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+        Assert.StartsWith("starter_refresh=; expires=Thu, 01 Jan 1970", Assert.Single(refused.Headers.GetValues("Set-Cookie")), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -106,6 +110,27 @@ public sealed class AuthenticationTests(ApiFactory factory)
 
         client.DefaultRequestHeaders.Authorization = new("Bearer", "not-a-real-token");
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/projects", Ct)).StatusCode);
+    }
+
+    /// <summary>Only tests run several copies in one process, but there one that stopped used to break the others.</summary>
+    [Fact]
+    public async Task A_copy_that_stops_does_not_take_the_key_away_from_another_one()
+    {
+        var user = await factory.CreateUserAsync(UserRole.Member);
+        var key = ApiFactory.NewPrivateKey();
+        await using var staying = factory.WithWebHostBuilder(builder => builder.UseSetting("Jwt:PrivateKey", key));
+        await using (var leaving = factory.WithWebHostBuilder(builder => builder.UseSetting("Jwt:PrivateKey", key)))
+        {
+            Assert.Equal(HttpStatusCode.OK, await SignInAndReadAsync(leaving));
+        }
+
+        Assert.Equal(HttpStatusCode.OK, await SignInAndReadAsync(staying));
+
+        async Task<HttpStatusCode> SignInAndReadAsync(WebApplicationFactory<Program> copy)
+        {
+            using var client = await ApiFactory.SignInAsync(user, copy.CreateClient(new() { BaseAddress = new Uri("https://localhost") }));
+            return (await client.GetAsync("/api/v1/projects", Ct)).StatusCode;
+        }
     }
 
     [Fact]

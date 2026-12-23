@@ -19,15 +19,12 @@ public sealed class AuthController(IAuthService authService) : ApiControllerBase
     [HttpPost("login")]
     [AllowAnonymous]
     [EnableRateLimiting(RateLimitPolicies.Authentication)]
-    [ProducesResponseType<AccessTokenResponse>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     public async Task<AccessTokenResponse> Login(LoginRequest request, CancellationToken cancellationToken) =>
         ToResponse(await authService.LoginAsync(request, cancellationToken));
 
     /// <summary>Exchanges the refresh cookie for a new access token and a rotated refresh cookie.</summary>
     [HttpPost("refresh")]
     [AllowAnonymous]
-    [ProducesResponseType<AccessTokenResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<AccessTokenResponse>> Refresh(CancellationToken cancellationToken)
     {
         var token = RefreshTokenCookie.Read(Request);
@@ -42,7 +39,12 @@ public sealed class AuthController(IAuthService authService) : ApiControllerBase
         }
         catch (Application.Common.Exceptions.AuthenticationFailedException)
         {
-            RefreshTokenCookie.Delete(Response);
+            // Later, because the error response starts with empty headers and would lose the cookie's removal.
+            Response.OnStarting(() =>
+            {
+                RefreshTokenCookie.Delete(Response);
+                return Task.CompletedTask;
+            });
             throw;
         }
     }

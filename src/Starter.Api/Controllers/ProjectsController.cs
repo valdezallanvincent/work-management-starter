@@ -20,14 +20,12 @@ public sealed class ProjectsController(IProjectService projectService) : ApiCont
         projectService.GetLookupAsync(cancellationToken);
 
     [HttpGet("{id:guid}")]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
     public Task<ProjectDetailsDto> Get(Guid id, CancellationToken cancellationToken) =>
         projectService.GetAsync(id, cancellationToken);
 
     [HttpPost]
     [Authorize(Policy = AuthorizationPolicies.ProjectCreators)]
     [ProducesResponseType<ProjectDetailsDto>(StatusCodes.Status201Created)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ProjectDetailsDto>> Create(CreateProjectRequest request, CancellationToken cancellationToken)
     {
         var project = await projectService.CreateAsync(request, cancellationToken);
@@ -35,13 +33,10 @@ public sealed class ProjectsController(IProjectService projectService) : ApiCont
     }
 
     [HttpPut("{id:guid}")]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public Task<ProjectDetailsDto> Update(Guid id, UpdateProjectRequest request, CancellationToken cancellationToken) =>
         projectService.UpdateAsync(id, request, cancellationToken);
 
     [HttpPost("{id:guid}/archive")]
-    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public Task<ProjectDetailsDto> Archive(Guid id, ProjectVersionRequest request, CancellationToken cancellationToken) =>
         projectService.ArchiveAsync(id, request, cancellationToken);
 

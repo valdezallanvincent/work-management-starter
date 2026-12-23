@@ -33,7 +33,10 @@ internal sealed class ApiExceptionHandler(
             return true;
         }
 
-        var problem = mappers.Select(m => m.Map(exception)).FirstOrDefault(p => p is not null) ?? Unexpected;
+        var problem = exception is BadHttpRequestException refused
+            // The web server's own complaint, for example 413 when the request is too large.
+            ? new ApiProblem(refused.StatusCode, "The request cannot be read", "bad_request")
+            : mappers.Select(m => m.Map(exception)).FirstOrDefault(p => p is not null) ?? Unexpected;
         if (problem.Status == StatusCodes.Status500InternalServerError)
         {
             logger.LogError(exception, "Unhandled exception for {Method} {Path}", httpContext.Request.Method, httpContext.Request.Path);

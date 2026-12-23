@@ -13,7 +13,6 @@ public sealed class NotificationsController(NotificationService notifications) :
 
     [HttpPost("{id:guid}/read")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> MarkRead(Guid id, CancellationToken cancellationToken) =>
         await notifications.MarkReadAsync(User.GetUserId(), id, cancellationToken) ? NoContent() : NotFound();
 

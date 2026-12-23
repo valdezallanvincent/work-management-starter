@@ -27,8 +27,13 @@ public sealed class TokenKeys : IDisposable
         var id = Base64UrlEncoder.Encode(publicKey.ComputeJwkThumbprint());
         publicKey.KeyId = id;
 
+        // This remembers objects that use the keys. The default one belongs to the whole process, and would hand them
+        // out even after the keys were disposed. Tests notice that, because they run several copies in one process.
+        var cryptography = new CryptoProviderFactory();
+        publicKey.CryptoProviderFactory = cryptography;
+
         ValidationKey = publicKey;
-        SigningCredentials = new SigningCredentials(new ECDsaSecurityKey(_privateKey) { KeyId = id }, Algorithm);
+        SigningCredentials = new SigningCredentials(new ECDsaSecurityKey(_privateKey) { KeyId = id, CryptoProviderFactory = cryptography }, Algorithm);
         PublicKeySet = CreateKeySet(id, _publicKey.ExportParameters(includePrivateParameters: false).Q);
     }
 

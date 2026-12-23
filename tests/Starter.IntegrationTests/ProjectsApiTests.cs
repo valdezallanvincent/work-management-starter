@@ -58,8 +58,8 @@ public sealed class ProjectsApiTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var problem = await response.ReadAsync<ProblemResponse>();
         Assert.NotNull(problem.Errors);
-        Assert.Contains("Key", problem.Errors.Keys);
-        Assert.Contains("Name", problem.Errors.Keys);
+        Assert.Contains("key", problem.Errors.Keys);
+        Assert.Contains("name", problem.Errors.Keys);
     }
 
     [Fact]
