@@ -26,6 +26,26 @@ public sealed class StartupTests(ApiFactory factory)
         Assert.Contains(expected, exception.ToString(), StringComparison.Ordinal);
     }
 
+    /// <summary>With three copies and no database yet, one has to create it while the others wait.</summary>
+    [Fact]
+    public async Task Copies_can_start_together_without_a_database()
+    {
+        var copies = Enumerable.Range(0, 3).Select(_ => factory.WithWebHostBuilder(builder => builder
+            .UseEnvironment("Development")
+            .UseSetting("ConnectionStrings:Database", factory.ConnectionString("FirstStartTests"))
+            .UseSetting("Database:SeedDevelopmentData", "true")
+            .UseSetting("Seed:DefaultPassword", ApiFactory.Password))).ToList();
+
+        await Task.WhenAll(copies.Select(copy => Task.Run(() => copy.CreateClient().Dispose(), Ct)));
+
+        var users = await copies[0].Services.WithDbAsync((StarterDbContext db) => db.Users.CountAsync(Ct));
+        Assert.Equal(5, users);
+        foreach (var copy in copies)
+        {
+            await copy.DisposeAsync();
+        }
+    }
+
     /// <summary>Notifications used to be part of the core. Upgrading must not lose or repeat any.</summary>
     [Fact]
     public async Task Upgrading_moves_existing_notifications_into_their_module()

@@ -30,6 +30,8 @@ internal sealed class MessageSubscriber<TContext>(
     ILogger<MessageSubscriber<TContext>> logger) : IMessageSubscriber
     where TContext : DbContext
 {
+    private const int MaxAttempts = 3;
+
     public string Name => name;
 
     public IReadOnlyCollection<string> MessageTypes { get; } = [.. handlers.Keys];
@@ -46,7 +48,18 @@ internal sealed class MessageSubscriber<TContext>(
 
         try
         {
-            return await ProcessAsync(message, cancellationToken);
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    return await ProcessAsync(message, cancellationToken);
+                }
+                catch (DbUpdateException) when (attempt < MaxAttempts)
+                {
+                    // Usually another message about the same thing was saved at the same moment. Nothing of this
+                    // one was saved, so it can simply start again and see the change.
+                }
+            }
         }
         catch (Exception exception)
         {

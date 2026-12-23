@@ -51,6 +51,9 @@ services:
       Ai__Endpoint: ${AI_ENDPOINT:-http://host.docker.internal:11434/v1}
       Ai__ChatModel: ${AI_CHAT_MODEL:-llama3.2:3b}
       Ai__EmbeddingModel: ${AI_EMBEDDING_MODEL:-nomic-embed-text}
+    deploy:
+      # nginx spreads the requests over the copies, see docs/api.md.
+      replicas: ${API_COPIES:-1}
     # Docker Desktop knows this name for the computer itself. On Linux it has to be added.
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -70,12 +73,15 @@ services:
   web:
     build:
       context: client
+    environment:
+      # Not used by nginx, but a new value makes Compose restart it, and it looks up the copies only at the start.
+      API_COPIES: ${API_COPIES:-1}
     ports:
       - "${WEB_PORT:-8080}:8080"
     depends_on:
       api:
         condition: service_healthy
-        # nginx looks up the address of the API once, when it starts. A recreated container gets a new one.
+        # For the same reason: a recreated container has a new address.
         restart: true
 
   # Optional local Azure Service Bus: `docker compose --profile servicebus up`, with the

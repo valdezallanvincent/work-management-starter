@@ -18,8 +18,8 @@ spec:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
       initContainers:
-        # Runs before each new pod serves traffic. EF Core takes a database lock, so pods starting
-        # together are safe; when nothing is pending this only reads the history table.
+        # Runs before each new pod serves traffic. Pods that start together take turns. When nothing
+        # is pending, this only reads the history table.
         - name: migrate
           image: starter-api
           args: ["--migrate"]

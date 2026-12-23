@@ -169,6 +169,18 @@ public sealed class AssistantTests(ApiFactory factory) : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Messages_about_the_same_item_can_be_handled_at_the_same_moment()
+    {
+        var (project, item) = (Guid.NewGuid(), Guid.NewGuid());
+
+        await Task.WhenAll(Enumerable.Range(1, 3).Select(version =>
+            ReceiveAsync(new WorkItemChangedMessage(item, project, $"Title {version}", null, "Open", "Medium", null, null, version, SyncNumber: 0))));
+
+        var copy = await FindAsync(db => db.WorkItems.SingleAsync(w => w.Id == item, Ct));
+        Assert.Equal(("Title 3", 3), (copy.Title, copy.Version));
+    }
+
+    [Fact]
     public async Task Archiving_a_project_updates_the_items_it_cancels()
     {
         using var client = await SignInAsync();
@@ -205,6 +217,35 @@ public sealed class AssistantTests(ApiFactory factory) : IAsyncDisposable
         Assert.Equal(added.Id, Assert.Single(await SimilarAsync(client, project.Id, "Conveyor weighing station")).Id);
         Assert.Null((await AskAsync(client, project.Id, "Supplier delayed chargers")).Answer);
         Assert.False(await FindAsync(db => db.Documents.AnyAsync(d => d.Id == comment, Ct)));
+    }
+
+    [Fact]
+    public async Task Copies_of_the_api_that_start_together_share_one_sync()
+    {
+        var service = Enabled.Services.GetRequiredService<ContentSyncService>();
+        var atStart = await service.GetLatestNumberAsync(Ct);
+        var before = await CountSyncsAsync();
+
+        // The first copy is still busy, so the second one has to come back later.
+        await factory.WithDbAsync(db => db.TryRunAloneAsync("ContentSync", async () => Assert.False(await service.SyncUnlessCoveredAsync(atStart, Ct)), Ct));
+        Assert.Equal(before, await CountSyncsAsync());
+
+        // The first copy crashed before it was finished, so that does not count.
+        await factory.WithDbAsync(async db =>
+        {
+            db.ContentSyncs.Add(new ContentSync { StartedAtUtc = DateTimeOffset.UtcNow });
+            return await db.SaveChangesAsync(Ct);
+        });
+        Assert.True(await service.SyncUnlessCoveredAsync(atStart, Ct));
+        Assert.Equal(before + 2, await CountSyncsAsync());
+
+        // Now everything has been sent. Only a copy that starts later does it again.
+        Assert.True(await service.SyncUnlessCoveredAsync(atStart, Ct));
+        Assert.Equal(before + 2, await CountSyncsAsync());
+        Assert.True(await service.SyncUnlessCoveredAsync(await service.GetLatestNumberAsync(Ct), Ct));
+        Assert.Equal(before + 3, await CountSyncsAsync());
+
+        Task<int> CountSyncsAsync() => factory.WithDbAsync(db => db.ContentSyncs.CountAsync(Ct));
     }
 
     [Fact]

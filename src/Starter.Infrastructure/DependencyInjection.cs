@@ -102,6 +102,8 @@ public static class DependencyInjection
                 options.ConfigurationOptions = StackExchange.Redis.ConfigurationOptions.Parse(redis);
                 // Do not block startup or requests on an unreachable Redis; RedisAppCache falls back to the database.
                 options.ConfigurationOptions.AbortOnConnectFail = false;
+                // It keeps trying in the background. More tries here would only make the first request wait longer.
+                options.ConfigurationOptions.ConnectRetry = 1;
                 options.ConfigurationOptions.ConnectTimeout = 2000;
                 options.ConfigurationOptions.SyncTimeout = 1000;
                 options.ConfigurationOptions.AsyncTimeout = 1000;

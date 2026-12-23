@@ -27,40 +27,39 @@ public static class RateLimitPolicies
 }
 
 /// <summary>
-/// In-process limits: each instance counts on its own, so the effective limit scales with the
-/// instance count. A gateway or Redis-backed limiter is needed for exact global limits.
+/// How often one client may call the API. The counts are shared between all copies of the application when there is
+/// a Redis connection, see <see cref="PerMinuteLimiter"/>.
 /// </summary>
 internal static class RateLimiting
 {
     public static IServiceCollection AddApiRateLimiting(this IServiceCollection services, IConfiguration configuration)
     {
         var settings = configuration.GetSection(RateLimitingOptions.SectionName).Get<RateLimitingOptions>() ?? new RateLimitingOptions();
+        var redis = configuration.GetConnectionString("Redis");
+        if (!string.IsNullOrWhiteSpace(redis))
+        {
+            services.AddSingleton(provider => ActivatorUtilities.CreateInstance<RedisCounter>(provider, redis));
+        }
 
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 
-            // Login is partitioned by client IP: it is the brute-force target and the caller is not yet authenticated.
-            options.AddPolicy(RateLimitPolicies.Authentication, context => FixedWindowPerMinute(ClientAddress(context), settings.AuthenticationPermitsPerMinute));
+            // Login is limited per IP address: it is the brute-force target and the caller is not yet known.
+            options.AddPolicy(RateLimitPolicies.Authentication, context => PerMinute(context, "login", ClientAddress(context), settings.AuthenticationPermitsPerMinute));
 
             // Each question costs a model call, so it has a much lower limit per user than the rest of the API.
-            options.AddPolicy(RateLimitPolicies.Assistant, context => FixedWindowPerMinute(User(context) ?? "anonymous", settings.AssistantPermitsPerMinute));
+            options.AddPolicy(RateLimitPolicies.Assistant, context => PerMinute(context, "assistant", User(context) ?? "anonymous", settings.AssistantPermitsPerMinute));
 
-            // Everything else is partitioned by user, falling back to IP for anonymous calls.
+            // Everything together is limited per user, or per IP address for anonymous calls.
             options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
-                RateLimitPartition.GetTokenBucketLimiter(User(context) ?? ClientAddress(context), _ => new TokenBucketRateLimiterOptions
-                {
-                    TokenLimit = settings.ApiPermitsPerMinute,
-                    TokensPerPeriod = settings.ApiPermitsPerMinute,
-                    ReplenishmentPeriod = TimeSpan.FromMinutes(1),
-                    QueueLimit = 0,
-                }));
+                PerMinute(context, "all", User(context) ?? ClientAddress(context), settings.ApiPermitsPerMinute));
 
             options.OnRejected = async (context, cancellationToken) =>
             {
                 if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
                 {
-                    context.HttpContext.Response.Headers.RetryAfter = ((int)retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+                    context.HttpContext.Response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
                 }
 
                 var problems = context.HttpContext.RequestServices.GetRequiredService<IProblemDetailsService>();
@@ -81,13 +80,12 @@ internal static class RateLimiting
         return services;
     }
 
-    private static RateLimitPartition<string> FixedWindowPerMinute(string partition, int permits) =>
-        RateLimitPartition.GetFixedWindowLimiter(partition, _ => new FixedWindowRateLimiterOptions
-        {
-            PermitLimit = permits,
-            Window = TimeSpan.FromMinutes(1),
-            QueueLimit = 0,
-        });
+    private static RateLimitPartition<string> PerMinute(HttpContext context, string limit, string client, int permits) =>
+        RateLimitPartition.Get($"{limit}:{client}", key => new PerMinuteLimiter(
+            key,
+            permits,
+            context.RequestServices.GetService<RedisCounter>(),
+            context.RequestServices.GetRequiredService<TimeProvider>()));
 
     private static string? User(HttpContext context) => context.User.FindFirst("sub")?.Value;
 

@@ -2,6 +2,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Starter.Assistant.Content;
+using Starter.Messaging;
 
 namespace Starter.Assistant.Search;
 
@@ -38,7 +40,12 @@ internal sealed class EmbeddingWorker(
         try
         {
             await using var scope = scopeFactory.CreateAsyncScope();
-            var handled = await scope.ServiceProvider.GetRequiredService<Indexer>().IndexBatchAsync(stoppingToken);
+            var db = scope.ServiceProvider.GetRequiredService<AssistantDbContext>();
+            var indexer = scope.ServiceProvider.GetRequiredService<Indexer>();
+
+            // One copy at a time. Otherwise all of them would ask the model for the same vectors.
+            var handled = 0;
+            await db.TryRunAloneAsync("Indexing", async () => handled = await indexer.IndexBatchAsync(stoppingToken), stoppingToken);
             if (handled > 0)
             {
                 logger.LogInformation("Indexed {Count} texts", handled);

@@ -6,6 +6,7 @@
 // Reads the demo password from SEED_DEFAULT_PASSWORD, or else from .env. With --ai it also checks that the
 // assistant is on or off. It leaves one archived project behind for each run.
 import { readFileSync } from 'node:fs';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { ai: { type: 'string' } } });
@@ -38,6 +39,14 @@ async function call(session, method, path, body, expected = 200) {
     headers: { 'Content-Type': 'application/json', ...(session && { Authorization: `Bearer ${session.accessToken}` }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  if (response.status === 429) {
+    // Several runs within a minute can reach the limit for signing in.
+    const seconds = Number(response.headers.get('retry-after'));
+    expect(seconds >= 1 && seconds <= 60, `Retry-After is ${response.headers.get('retry-after')}`);
+    console.log(`        (waiting ${seconds} seconds, as the rate limit asks)`);
+    await sleep(seconds * 1000);
+    return call(session, method, path, body, expected);
+  }
   const text = await response.text();
   expect(response.status === expected, `${method} ${path} gave ${response.status} instead of ${expected}: ${text.slice(0, 200)}`);
   return text && response.headers.get('content-type')?.includes('json') ? JSON.parse(text) : text;
@@ -52,7 +61,7 @@ async function until(description, action, seconds = 60) {
       return result;
     }
     expect(Date.now() < end, `${description} did not happen within ${seconds} seconds`);
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await sleep(1000);
   }
 }
 
@@ -71,6 +80,18 @@ await check('The web page loads with its security policy and without inline scri
 await check('The API and what it depends on are ready', async () => {
   const health = await call(null, 'GET', '/health/ready');
   expect(health.status === 'Healthy', JSON.stringify(health));
+});
+
+await check('API answers have the security headers once and are not stored', async () => {
+  const { headers } = await fetch(`${baseUrl}/api/v1/projects`);
+  // A header that is sent twice arrives here as "nosniff, nosniff".
+  expect(headers.get('x-content-type-options') === 'nosniff', `X-Content-Type-Options is ${headers.get('x-content-type-options')}`);
+  expect(headers.get('cache-control') === 'no-store', `Cache-Control is ${headers.get('cache-control')}`);
+});
+
+await check('A request that is too large gets a normal error', async () => {
+  const problem = await call(null, 'POST', '/api/v1/auth/login', { email: MANAGER, password: 'x'.repeat(1_200_000) }, 413);
+  expect(problem.status === 413 && problem.detail, `The answer is ${JSON.stringify(problem).slice(0, 200)}`);
 });
 
 await check('A wrong password is refused', () => call(null, 'POST', '/api/v1/auth/login', { email: MANAGER, password: 'wrong password' }, 401));
@@ -133,7 +154,7 @@ if (values.ai === 'on') {
 
   await check('The assistant answers from a comment and names it as the source', async () => {
     const answer = await until('An answer', async () => {
-      const result = await call(member, 'POST', `/api/v1/assistant/projects/${project.id}/questions`, { question: 'Which spare roller are we waiting for from the supplier?' });
+      const result = await call(member, 'POST', `/api/v1/assistant/projects/${project.id}/questions`, { question: 'What are we waiting for from the supplier?' });
       return result.sources.some((s) => s.isComment) && result;
     }, 90);
     expect(answer.sources.every((s) => s.workItemId === item.id), 'A source is from another work item');

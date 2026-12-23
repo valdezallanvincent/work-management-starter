@@ -1,6 +1,8 @@
+using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Starter.Application.Common.Persistence;
 using Starter.Application.Common.Security;
 using Starter.Domain.Common;
 using Starter.Domain.Projects;
@@ -15,18 +17,25 @@ namespace Starter.Infrastructure.Persistence.Seeding;
 /// </summary>
 internal sealed class DevelopmentDataSeeder(
     StarterDbContext db,
+    IUnitOfWork unitOfWork,
     IPasswordHasher passwordHasher,
     TimeProvider timeProvider,
     IOptions<SeedOptions> options,
     ILogger<DevelopmentDataSeeder> logger)
 {
-    public async Task SeedAsync(CancellationToken cancellationToken)
-    {
-        if (await db.Users.AnyAsync(cancellationToken))
+    public Task SeedAsync(CancellationToken cancellationToken) =>
+        unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
-            return;
-        }
+            // Copies of the API that start together would all find an empty database, so they take turns.
+            await db.Database.ExecuteSqlAsync($"EXEC sp_getapplock @Resource = 'DevelopmentData', @LockMode = 'Exclusive'", ct);
+            if (!await db.Users.AnyAsync(ct))
+            {
+                await AddDataAsync(ct);
+            }
+        }, IsolationLevel.ReadCommitted, cancellationToken);
 
+    private async Task AddDataAsync(CancellationToken cancellationToken)
+    {
         var password = options.Value.DefaultPassword;
         if (string.IsNullOrWhiteSpace(password) || password.Length < 12)
         {

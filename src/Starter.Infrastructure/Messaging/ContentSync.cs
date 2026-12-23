@@ -6,6 +6,9 @@ public sealed class ContentSync
     public int Number { get; private set; }
 
     public required DateTimeOffset StartedAtUtc { get; init; }
+
+    /// <summary>When everything had been sent. Null while the sync runs, and when it failed.</summary>
+    public DateTimeOffset? FinishedAtUtc { get; set; }
 }
 
 /// <summary>The part of the "Ai" settings that concerns the core. The rest belongs to the assistant module.</summary>

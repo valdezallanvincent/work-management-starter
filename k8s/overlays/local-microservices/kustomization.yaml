@@ -16,11 +16,14 @@ replicas:
 secretGenerator:
   - name: starter-secrets
     behavior: merge
-    literals: &servicebus
-      - Messaging__ServiceBus__ConnectionString=Endpoint=sb://servicebus;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;
+    literals:
+      - &servicebus Messaging__ServiceBus__ConnectionString=Endpoint=sb://servicebus;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;
   - name: notifications-secrets
-    literals: *servicebus
+    literals: &services
+      - *servicebus
+      # Only for the rate limits, which count a user's requests to all services together.
+      - ConnectionStrings__Redis=redis:6379
   - name: assistant-secrets
-    literals: *servicebus
+    literals: *services
 patches:
   - path: services.yaml

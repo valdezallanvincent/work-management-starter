@@ -124,6 +124,16 @@ jobs:
           docker compose up --build --detach
           node scripts/smoke-test.mjs --ai on
 
+      # One copy is stopped without a warning to nginx, which has to use the other two.
+      - name: Normal version with three copies of the API
+        env:
+          API_COPIES: 3
+        run: |
+          docker compose up --detach
+          node scripts/smoke-test.mjs --ai on
+          docker stop starter-api-2
+          node scripts/smoke-test.mjs --ai on
+
       - name: Normal version with AI off
         env:
           AI_ENABLED: "false"

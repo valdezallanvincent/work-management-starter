@@ -12,6 +12,8 @@ x-service: &service
   depends_on:
     sqlserver:
       condition: service_healthy
+    redis:
+      condition: service_healthy
     # Tokens are checked with a public key that comes from the API.
     api:
       condition: service_healthy
@@ -25,6 +27,8 @@ x-service: &service
 x-service-environment: &service-environment
   ASPNETCORE_ENVIRONMENT: Development
   Database__ApplyMigrationsOnStartup: "true"
+  # Only for the rate limits, which count a user's requests to all services together.
+  ConnectionStrings__Redis: "redis:6379"
   Jwt__KeysUrl: http://api:8080/.well-known/jwks.json
   Messaging__ServiceBus__ConnectionString: &servicebus-connection "Endpoint=sb://servicebus;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;"
   ReverseProxy__TrustForwardedHeaders: "true"
