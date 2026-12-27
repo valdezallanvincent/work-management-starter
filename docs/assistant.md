@@ -63,15 +63,14 @@ docker compose --profile model-stand-in up --build
 ## How it works
 
 ```mermaid
-flowchart LR
-    Core["Projects, work items, comments"] -->|"messages with the text"| Copy[("Copies of the texts")]
+flowchart TB
+    Texts["Projects, work items, comments"] -->|"messages with the text"| Copy[("Copies of the texts")]
     Copy --> Worker["Embedding worker"]
-    Worker -->|text| Model["Model server"]
-    Model -->|vector| Worker
+    Worker <-->|"text, vector"| Embedding["Embedding model"]
     Worker --> Vectors[("Vectors")]
     Question --> Search["Search in one project"]
-    Vectors --> Search
-    Search -->|"closest texts"| Chat["Chat model"]
+    Search <-->|"closest texts"| Vectors
+    Search --> Chat["Chat model"]
     Chat --> Check["Check the sources"]
     Check --> Answer
 ```

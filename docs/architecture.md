@@ -85,19 +85,20 @@ sequenceDiagram
     participant O as OutboxProcessor
     participant H as Notifications module
 
-    UI->>C: PUT assignee { assigneeId, rowVersion }
-    Note over C: [ApiController] validates the body (400 on failure)
+    UI->>C: PUT assignee<br/>{ assigneeId, rowVersion }
+    Note over C: [ApiController] validates<br/>the body (400 on failure)
     C->>S: AssignAsync
-    S->>S: load item and project, check AccessRules (403), compare row version (409)
+    S->>S: load item and project,<br/>check AccessRules (403),<br/>compare row version (409)
     S->>D: AssignTo(assignee)
     D-->>D: raise WorkItemAssigned
     S->>U: SaveChangesAsync
-    Note over U: interceptors set audit columns and turn the event into an OutboxMessage row
-    U-->>S: one transaction: UPDATE WorkItems + INSERT OutboxMessages
+    Note over U: interceptors set audit columns<br/>and turn the event into<br/>an OutboxMessage row
+    U-->>S: one transaction: UPDATE WorkItems<br/>+ INSERT OutboxMessages
     S-->>UI: 200 WorkItemDetailsDto (with permissions for this user)
-    O->>U: claim pending rows (UPDLOCK, READPAST)
-    O->>H: work-item-assigned.v1, through the transport
-    H->>H: INSERT Notifications + INSERT ProcessedMessages (one transaction, its own DbContext)
+    O->>U: claim pending rows<br/>(UPDLOCK, READPAST)
+    O->>H: work-item-assigned.v1,<br/>through the transport
+    H->>H: INSERT Notifications + INSERT ProcessedMessages<br/>(one transaction, its own DbContext)
+    O->>U: mark the row processed,<br/>or record the failure
 ```
 
 Failures map to RFC 9457 problem details in `ApiExceptionHandler`. The core and each module contribute

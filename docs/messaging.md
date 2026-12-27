@@ -23,22 +23,22 @@ sequenceDiagram
     participant DB as SQL Server
     participant P as OutboxProcessor
     participant T as Transport
-    participant M as Module (subscriber)
+    participant M as Module
 
-    S->>DB: one transaction: UPDATE WorkItems + INSERT OutboxMessages
+    S->>DB: one transaction:<br/>UPDATE WorkItems +<br/>INSERT OutboxMessages
     loop every PollingInterval
-        P->>DB: claim pending rows (UPDLOCK, READPAST)
-        P->>DB: read the current data and build the message
+        P->>DB: claim pending rows<br/>(UPDLOCK, READPAST)
+        P->>DB: read the current data<br/>and build the message
         alt InProcess
             P->>T: SendAsync
             T->>M: call the handler
         else AzureServiceBus
             P->>T: publish to the topic
-            Note over T,M: each module receives from its own subscription
+            Note over T,M: each module receives from<br/>its own subscription
             T->>M: call the handler
         end
         M->>DB: one transaction: what the handler did + ProcessedMessages
-        P->>DB: mark the row processed, or record the failure
+        P->>DB: mark the row processed,<br/>or record the failure
     end
 ```
 

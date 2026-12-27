@@ -29,14 +29,14 @@ sequenceDiagram
     participant D as Database
 
     B->>A: POST /auth/login { email, password }
-    A->>D: verify hash, store SHA-256(refresh token) with a new family id
-    A-->>B: 200 { accessToken, expiresAtUtc, user } + Set-Cookie starter_refresh (HttpOnly, Secure, SameSite=Strict, Path=/api/v1/auth)
+    A->>D: verify hash,<br/>store SHA-256(refresh token)<br/>with a new family id
+    A-->>B: 200 { accessToken, expiresAtUtc, user }<br/>+ Set-Cookie starter_refresh (HttpOnly,<br/>Secure, SameSite=Strict, Path=/api/v1/auth)
     Note over B: access token kept in memory only
-    B->>A: GET /api/v1/... Authorization: Bearer <access token>
+    B->>A: GET /api/v1/...<br/>Authorization: Bearer <access token>
     A-->>B: 401 once the token has expired
-    B->>A: POST /auth/refresh (cookie sent automatically)
-    A->>D: revoke old token (rotated), insert replacement in the same family
-    A-->>B: 200 { new accessToken } + Set-Cookie (new refresh token)
+    B->>A: POST /auth/refresh<br/>(cookie sent automatically)
+    A->>D: revoke old token (rotated),<br/>insert replacement in the same family
+    A-->>B: 200 { new accessToken }<br/>+ Set-Cookie (new refresh token)
     B->>A: replay the original request
 ```
 

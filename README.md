@@ -129,31 +129,27 @@ Business rules worth knowing before changing the code:
 ## Architecture
 
 ```mermaid
-flowchart LR
+flowchart TB
     Browser["Angular SPA"] -->|"/api (same origin)"| Api
     subgraph Backend["Starter.Api process"]
-        subgraph Core["Core"]
-            Api["Api: controllers, auth"] --> App["Application: services, rules, ports"]
-            App --> Domain["Domain: entities, events"]
-            Infra["Infrastructure: EF Core, Redis, outbox"] --> App
-            Api --> Infra
-        end
-        subgraph Modules["Modules"]
-            N["Notifications"]
-            A["Assistant (optional)"]
-        end
-        Infra -->|messages| Modules
+        Api --> App["Application"]
+        Infra["Infrastructure"] --> App
+        App --> Domain
+        Infra -->|messages| N["Notifications module"]
+        Infra -->|messages| A["Assistant module (optional)"]
     end
-    Core --> Sql[("SQL Server")]
-    Core --> Redis[("Redis")]
-    Modules --> Sql
+    Infra --> Redis[("Redis")]
+    Infra --> Sql[("SQL Server")]
+    N --> Sql
+    A --> Sql
     A -.-> Model["AI model"]
 ```
 
-In the core, dependencies point inwards: Domain has no package references, Application depends only on
-Domain and Microsoft.Extensions abstractions, Infrastructure implements Application's interfaces,
-and Api composes everything. The modules know nothing of the core except the messages it sends, which is
-why they can also run on their own. See [docs/architecture.md](docs/architecture.md).
+The core is everything in the frame except the two modules. Its dependencies point inwards: Domain has no
+package references, Application depends only on Domain and Microsoft.Extensions abstractions, Infrastructure
+implements Application's interfaces, and Api composes everything. The modules know nothing of the core except
+the messages it sends, which is why they can also run on their own. See
+[docs/architecture.md](docs/architecture.md).
 
 ## Project structure
 

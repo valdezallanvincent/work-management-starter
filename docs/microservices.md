@@ -32,19 +32,17 @@ For Kubernetes, see [kubernetes.md](kubernetes.md#microservices-version).
 ## How it fits together
 
 ```mermaid
-flowchart LR
+flowchart TB
     Browser --> Web["web (nginx)"]
     Web -->|"/api/v1/notifications"| N["notifications"]
-    Web -->|"/api/v1/assistant"| A["assistant"]
     Web -->|"everything else under /api"| Api["api"]
-    Api --> D1[("Starter")]
-    N --> D2[("StarterNotifications")]
-    A --> D3[("StarterAssistant")]
+    Web -->|"/api/v1/assistant"| A["assistant"]
     Api -->|"publishes events"| Bus[["Service Bus topic"]]
     Bus --> N
     Bus --> A
-    N -.->|"public key"| Api
-    A -.->|"public key"| Api
+    Api --> D1[("Starter")]
+    N --> D2[("StarterNotifications")]
+    A --> D3[("StarterAssistant")]
 ```
 
 - **The browser sees one address.** nginx sends each path to the right service
